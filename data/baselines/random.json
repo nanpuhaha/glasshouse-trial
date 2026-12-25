@@ -1,0 +1,15 @@
+{
+  "bot": "random",
+  "seeds": "0..200",
+  "delay": 12,
+  "data_version": "d3011f0fa8cfd7d7",
+  "summary": {
+    "broken": 0,
+    "fights": 200,
+    "hits_per_fight_x100": 397,
+    "median_win_ticks": null,
+    "timeouts": 0,
+    "win_permille": 0,
+    "wins": 0
+  }
+}

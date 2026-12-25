@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/harness", "crates/cli"]
+# play(화면)와 py(학습)는 무거워서 빠른 검사에서 빼고 따로 빌드한다.
+exclude = ["crates/play", "crates/py"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# 전투 규칙은 정수만 쓴다. 코어에서는 float_arithmetic도 금지한다.
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "thin"

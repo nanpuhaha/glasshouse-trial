@@ -1,0 +1,19 @@
+[package]
+name = "gt-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "gt"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+gt-core = { path = "../core" }
+gt-harness = { path = "../harness" }
+serde_json = "1.0.157"
+
+[lints]
+workspace = true

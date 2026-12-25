@@ -1,0 +1,13 @@
+// 길이는 픽셀, 시간은 틱(60틱 = 1초)
+(
+    name: "유리 온실",
+    width: 1200,
+    ceiling: 600,
+    time_limit: 9000, // 150초
+    player_start: 200,
+    boss_start: 760,
+    platforms: [
+        (x: 150, y: 110, w: 220),
+        (x: 830, y: 110, w: 220),
+    ],
+)

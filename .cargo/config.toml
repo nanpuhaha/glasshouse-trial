@@ -1,0 +1,2 @@
+[alias]
+gt = "run --quiet --release --package gt-cli --"

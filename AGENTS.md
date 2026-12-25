@@ -1,0 +1,30 @@
+# 에이전트 지침
+
+## 범위
+이름, 보스, 직업, 그림, 스테이지, 소리, 패턴이 모두 독자적인 2D 보스전 훈련 게임이다. 다른 게임의 캐릭터, 보스, 맵, 그림, 음악, 데이터 파일을 옮기거나 조금 바꿔 넣지 않는다.
+
+## 구조
+- `crates/core`: 전투 규칙. 정수만 쓰고 화면, 시계, 파일을 모른다.
+- `crates/harness`: 데이터 읽기, 시나리오, 기록, 봇, 증거 폴더.
+- `crates/cli`: `gt` 명령.
+- `data/`: 스테이지, 직업, 보스 수치와 시나리오, 기준 기록. 다시 컴파일하지 않고 `--data data`로 시험한다.
+
+## 명령
+```
+cargo gt run --scenario data/scenarios
+cargo gt run --bot rule --seeds 0..200
+cargo gt state --replay 기록.json --at 300 --until 310
+cargo gt replay data/golden
+```
+결과는 JSON, 실패하면 종료 코드 1과 `evidence/` 폴더.
+
+## 고칠 때
+1. 작게 고친다.
+2. `cargo test --workspace`와 `cargo clippy --workspace --all-targets -- -D warnings`를 돌린다.
+3. 관련 시나리오를 다시 돌리고 `state`로 차이를 본다.
+4. 균형이 바뀌면 봇 대전 결과를 기준값과 비교한다.
+
+## 하지 말 것
+- 시험을 끄거나 기대를 느슨하게 해서 통과시키지 않는다.
+- `data/golden`과 `data/baselines`를 말없이 바꾸지 않는다. 바꿀 때는 `docs/기준값-변경.md`에 무엇이 왜 달라졌는지 적고, 사람이 확인한 뒤 병합한다.
+- 규칙을 바꾸면 `CORE_VERSION`을 올린다.

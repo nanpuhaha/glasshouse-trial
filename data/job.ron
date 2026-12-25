@@ -1,0 +1,25 @@
+// 속도는 1틱에 움직이는 1/256픽셀
+(
+    name: "등불잡이",
+    hp: 100,
+    w: 28,
+    h: 52,
+    run_speed: 1150,     // 초당 약 270픽셀
+    ground_accel: 230,
+    air_accel: 140,
+    gravity: 154,
+    max_fall: 3300,
+    jump_speed: 3150,    // 최고 높이 약 123픽셀
+    jump_cut_speed: 1000,
+    coyote: 6,
+    buffer: 7,
+    hurt_invuln: 60,
+    block_invuln: 30,
+    knockback: 1000,
+    dash: (ticks: 10, speed: 3300, cooldown: 75),
+    // 등불 휘두르기
+    attack: (startup: 5, active: 3, recovery: 10, cooldown: 0, damage: 10, reach: 140, y: 4, h: 44, move_permille: 450),
+    // 불꽃 내려치기
+    strong: (startup: 18, active: 4, recovery: 20, cooldown: 240, damage: 50, reach: 190, y: 0, h: 80, move_permille: 0),
+    shield: (ticks: 45, cooldown: 600),
+)

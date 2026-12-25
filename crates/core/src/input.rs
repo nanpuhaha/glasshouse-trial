@@ -1,0 +1,110 @@
+use serde::{Deserialize, Serialize};
+
+/// 사람, 봇, 학습 환경이 함께 쓰는 유일한 입력 목록.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Button {
+    Left,
+    Right,
+    Down,
+    Jump,
+    Dash,
+    Attack,
+    Strong,
+    Shield,
+}
+
+impl Button {
+    pub const ALL: [Button; 8] = [
+        Button::Left,
+        Button::Right,
+        Button::Down,
+        Button::Jump,
+        Button::Dash,
+        Button::Attack,
+        Button::Strong,
+        Button::Shield,
+    ];
+
+    /// 새 입력을 더하면 여기서 컴파일 오류가 난다.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Button::Left => "left",
+            Button::Right => "right",
+            Button::Down => "down",
+            Button::Jump => "jump",
+            Button::Dash => "dash",
+            Button::Attack => "attack",
+            Button::Strong => "strong",
+            Button::Shield => "shield",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Button> {
+        Button::ALL.into_iter().find(|b| b.name() == s)
+    }
+
+    const fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// 한 틱에 눌려 있는 버튼. 누른 순간은 직전 틱과 비교해 코어가 정한다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Input(pub u8);
+
+impl Input {
+    pub const NONE: Input = Input(0);
+
+    pub fn of(buttons: &[Button]) -> Self {
+        buttons.iter().fold(Self::NONE, |i, b| i.with(*b))
+    }
+    pub const fn with(self, b: Button) -> Self {
+        Input(self.0 | b.bit())
+    }
+    pub const fn has(self, b: Button) -> bool {
+        self.0 & b.bit() != 0
+    }
+    /// 양쪽을 함께 누르면 제자리에 선다.
+    pub const fn dir(self) -> i32 {
+        self.has(Button::Right) as i32 - self.has(Button::Left) as i32
+    }
+    /// "right+jump" 형식. 빈 글자나 "none"은 아무것도 누르지 않음.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let s = s.trim();
+        if s.is_empty() || s == "none" {
+            return Ok(Self::NONE);
+        }
+        s.split('+').try_fold(Self::NONE, |i, n| {
+            Button::from_name(n.trim())
+                .map(|b| i.with(b))
+                .ok_or_else(|| format!("모르는 입력: {n}"))
+        })
+    }
+    pub fn label(self) -> String {
+        let names: Vec<_> = Button::ALL
+            .into_iter()
+            .filter(|b| self.has(*b))
+            .map(Button::name)
+            .collect();
+        if names.is_empty() {
+            "none".into()
+        } else {
+            names.join("+")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn label_round_trips_for_every_input() {
+        for bits in 0..=u8::MAX {
+            assert_eq!(Input::parse(&Input(bits).label()), Ok(Input(bits)));
+        }
+        assert!(Input::parse("fly").is_err());
+    }
+}

@@ -1,0 +1,17 @@
+[
+    (name: "휘두르기가 닿는다", seed: 1, setup: (player_x: 650, boss_x: 760, wait: 100000),
+        inputs: [(1, "attack")], ticks: 20, expect: [BossDamage(10)]),
+    (name: "멀면 닿지 않는다", seed: 1, setup: (player_x: 560, boss_x: 760, wait: 100000),
+        inputs: [(1, "attack")], ticks: 20, expect: [BossDamage(0)]),
+    (name: "등지고 치면 닿지 않는다", seed: 1, setup: (player_x: 640, boss_x: 760, wait: 100000),
+        inputs: [(1, "left+attack")], ticks: 20, expect: [BossDamage(0)]),
+    (name: "한 번 휘둘러 한 번만 맞힌다", seed: 1, setup: (player_x: 650, boss_x: 760, wait: 100000),
+        inputs: [(60, "attack")], ticks: 60, expect: [BossDamage(10)]),
+    (name: "강한 공격과 재사용 대기", seed: 1, setup: (player_x: 650, boss_x: 760, wait: 100000),
+        inputs: [(1, "strong"), (60, "none"), (1, "strong")], ticks: 120, expect: [BossDamage(50)]),
+    (name: "대시로 공격을 끊는다", seed: 1, setup: (player_x: 650, boss_x: 760, wait: 100000),
+        inputs: [(5, "strong"), (5, "left+dash")], ticks: 60, expect: [BossDamage(0)]),
+    (name: "마지막 한 방으로 이긴다", seed: 1, setup: (player_x: 650, boss_x: 760, boss_hp: 10, wait: 100000),
+        inputs: [(1, "attack")], ticks: 20, expect: [BossDamage(10), Ends(Win)]),
+    (name: "가만히 있으면 진다", seed: 1, inputs: [], ticks: 9000, expect: [Ends(Dead), Overheated]),
+]

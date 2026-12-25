@@ -1,0 +1,22 @@
+(
+    name: "온실지기",
+    hp: 2200,
+    w: 90,
+    h: 150,
+    walk_speed: 420,
+    margin: 60,
+    opening: 90,
+    overheat: (every: 4, ticks: 200, damage_permille: 2000),
+    phases: [
+        (hp_permille: 1000, gap: 55, telegraph_permille: 1000, weights: [("water", 3), ("pots", 3), ("vines", 2)]),
+        (hp_permille: 500, gap: 32, telegraph_permille: 750, weights: [("water", 2), ("pots", 3), ("vines", 3)]),
+    ],
+    patterns: [
+        (id: "water", name: "낮은 물줄기", telegraph: 45, recover: 40, damage: 25,
+            kind: Wave(w: 44, h: 34, speed: 1700)),
+        (id: "pots", name: "화분 낙하", telegraph: 60, recover: 45, damage: 25,
+            kind: Drops(count: 5, w: 100, h: 60, speed: 3600)),
+        (id: "vines", name: "덩굴 벽", telegraph: 70, recover: 70, damage: 35,
+            kind: Wall(w: 40, speed: 1300, gaps: [(0, 90), (55, 130), (110, 120)])),
+    ],
+)

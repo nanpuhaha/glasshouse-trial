@@ -1,0 +1,43 @@
+name: quick
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quick-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --workspace --locked
+      - run: cargo run --release --locked -p gt-cli -- replay data/golden
+      - run: cargo run --release --locked -p gt-cli -- run --scenario data/scenarios
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-${{ matrix.os }}
+          path: evidence
+          if-no-files-found: ignore
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+  balance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked -p gt-cli
+      - run: ./target/release/gt run --bot rule --seeds 0..200 --baseline data/baselines/rule.json
+      - run: ./target/release/gt run --bot random --seeds 0..200 --baseline data/baselines/random.json
