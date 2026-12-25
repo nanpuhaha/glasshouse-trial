@@ -41,3 +41,10 @@ jobs:
       - run: cargo build --release --locked -p gt-cli
       - run: ./target/release/gt run --bot rule --seeds 0..200 --baseline data/baselines/rule.json
       - run: ./target/release/gt run --bot random --seeds 0..200 --baseline data/baselines/random.json
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: 일부러 넣은 버그를 잡는지 확인
+        run: python3 scripts/fault_drill.py

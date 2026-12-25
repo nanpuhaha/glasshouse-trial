@@ -46,13 +46,25 @@ fn golden_replays_match() {
         if p.extension().is_none_or(|x| x != "json") {
             continue;
         }
-        let v = Replay::load(&p).unwrap().verify(&c).unwrap();
+        let r = Replay::load(&p).unwrap();
+        let v = r.verify(&c).unwrap();
         assert!(
             v.data_version_matches && v.core_version_matches,
             "{}: 버전이 다름",
             p.display()
         );
         assert!(v.ok, "{}: 처음 달라진 틱 {:?}", p.display(), v.first_diff);
+        // 스냅샷은 어느 틱에서 저장해도 값 하나 빠지지 않아야 한다.
+        let mut s = r.initial().unwrap();
+        for i in r.iter_inputs() {
+            step(&c, &mut s, i);
+            assert_eq!(
+                snapshot::load(&snapshot::save(&s)).unwrap(),
+                s,
+                "틱 {}",
+                s.tick
+            );
+        }
         n += 1;
     }
     assert!(n >= 6, "기준 기록이 {n}개뿐");
@@ -157,6 +169,7 @@ proptest! {
                 resumed = Some(snapshot::load(&snapshot::save(&s)).unwrap());
             }
             step(&c, &mut s, *i);
+            prop_assert_eq!(&snapshot::load(&snapshot::save(&s)).unwrap(), &s);
             if let Err(e) = invariant::check(&c, &s) {
                 prop_assert!(false, "틱 {}: {}", s.tick, e);
             }

@@ -40,7 +40,8 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
     s.text(60.0, 92.0, 18.0, Align::Left, FLAME, mode);
     if (l.speed - 1.0).abs() > 0.01 {
         s.text(
-            1220.0, 92.0,
+            1220.0,
+            92.0,
             18.0,
             Align::Right,
             FLAME,

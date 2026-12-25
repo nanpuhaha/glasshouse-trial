@@ -1,0 +1,5 @@
+gymnasium==1.4.0
+maturin==1.17.0
+pytest==9.2.0
+stable-baselines3==2.9.2
+torch==2.16.0

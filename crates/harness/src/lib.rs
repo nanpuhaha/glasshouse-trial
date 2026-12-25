@@ -2,6 +2,7 @@
 pub mod bot;
 pub mod data;
 pub mod diff;
+pub mod env;
 pub mod evidence;
 pub mod replay;
 pub mod run;
