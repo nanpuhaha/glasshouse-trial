@@ -1,0 +1,18 @@
+[package]
+name = "gt-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# GPU 없이 그림 파일로 그리는 기능. 게임 화면에는 필요 없다.
+raster = ["dep:tiny-skia", "dep:ab_glyph"]
+
+[dependencies]
+gt-core = { path = "../core" }
+ab_glyph = { version = "0.2.33", optional = true }
+tiny-skia = { version = "0.12.0", optional = true }
+
+[lints]
+workspace = true

@@ -6,7 +6,9 @@
 ## 구조
 - `crates/core`: 전투 규칙. 정수만 쓰고 화면, 시계, 파일을 모른다.
 - `crates/harness`: 데이터 읽기, 시나리오, 기록, 봇, 증거 폴더.
+- `crates/view`: 상태를 도형 목록으로 바꾼다. 게임 화면과 `shot`이 같은 목록을 그린다.
 - `crates/cli`: `gt` 명령.
+- `crates/play`: Bevy 화면. 무거워서 워크스페이스 밖에 있다. 진행 규칙은 `harness::session`에 둔다.
 - `data/`: 스테이지, 직업, 보스 수치와 시나리오, 기준 기록. 다시 컴파일하지 않고 `--data data`로 시험한다.
 
 ## 명령
@@ -15,6 +17,7 @@ cargo gt run --scenario data/scenarios
 cargo gt run --bot rule --seeds 0..200
 cargo gt state --replay 기록.json --at 300 --until 310
 cargo gt replay data/golden
+cargo gt shot --replay 기록.json --at 300 --out 화면.png --boxes
 ```
 결과는 JSON, 실패하면 종료 코드 1과 `evidence/` 폴더.
 
@@ -22,7 +25,8 @@ cargo gt replay data/golden
 1. 작게 고친다.
 2. `cargo test --workspace`와 `cargo clippy --workspace --all-targets -- -D warnings`를 돌린다.
 3. 관련 시나리오를 다시 돌리고 `state`로 차이를 본다.
-4. 균형이 바뀌면 봇 대전 결과를 기준값과 비교한다.
+4. 화면이 바뀌면 `shot --compare`의 차이 수치를 먼저 보고, 그다음 그림을 본다.
+5. 균형이 바뀌면 봇 대전 결과를 기준값과 비교한다.
 
 ## 하지 말 것
 - 시험을 끄거나 기대를 느슨하게 해서 통과시키지 않는다.

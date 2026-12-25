@@ -6,9 +6,11 @@ pub mod evidence;
 pub mod replay;
 pub mod run;
 pub mod scenario;
+pub mod session;
 pub mod sight;
 
 pub use bot::Bot;
 pub use replay::Replay;
 pub use scenario::{Scenario, Setup};
+pub use session::Session;
 pub use sight::Sight;

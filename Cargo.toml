@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/harness", "crates/cli"]
+members = ["crates/core", "crates/harness", "crates/view", "crates/cli"]
 # play(화면)와 py(학습)는 무거워서 빠른 검사에서 빼고 따로 빌드한다.
 exclude = ["crates/play", "crates/py"]
 

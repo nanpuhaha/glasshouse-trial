@@ -36,6 +36,31 @@ enum Cmd {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
     },
+    /// 원하는 틱의 화면을 PNG로 저장한다. GPU가 필요 없다
+    Shot(ShotArgs),
+}
+
+#[derive(Args)]
+struct ShotArgs {
+    #[arg(long)]
+    replay: PathBuf,
+    #[arg(long)]
+    at: u32,
+    #[arg(long, short)]
+    out: PathBuf,
+    #[arg(long)]
+    no_ui: bool,
+    #[arg(long)]
+    no_background: bool,
+    /// 판정 사각형을 겹쳐 그린다
+    #[arg(long)]
+    boxes: bool,
+    /// 이 그림과 비교해 다른 픽셀의 비율을 낸다
+    #[arg(long)]
+    compare: Option<PathBuf>,
+    /// 다른 픽셀이 백만 개 가운데 이만큼을 넘으면 실패한다
+    #[arg(long, default_value_t = 500)]
+    max_ppm: u64,
 }
 
 #[derive(Args)]
@@ -105,6 +130,7 @@ fn go(cli: &Cli) -> Result<(Value, bool), String> {
         },
         Cmd::State(a) => state(&c, a),
         Cmd::Replay { paths } => replay(cli, &c, paths),
+        Cmd::Shot(a) => shot(&c, a),
     }
 }
 
@@ -263,4 +289,34 @@ fn replay(cli: &Cli, c: &Content, paths: &[PathBuf]) -> Result<(Value, bool), St
         out.push(v);
     }
     Ok((json!({ "ok": ok, "replays": out }), ok))
+}
+
+fn shot(c: &Content, a: &ShotArgs) -> Result<(Value, bool), String> {
+    let r = Replay::load(&a.replay)?;
+    if a.at > r.len() {
+        return Err(format!("기록은 {}틱까지", r.len()));
+    }
+    let s = r.state_at(c, a.at)?;
+    let o = gt_view::Options {
+        ui: !a.no_ui,
+        background: !a.no_background,
+        boxes: a.boxes,
+        ..Default::default()
+    };
+    let img = gt_view::raster::render(&gt_view::draw(c, &s, &s, 1.0, &o))?;
+    if let Some(d) = a.out.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    img.save_png(&a.out)
+        .map_err(|e| format!("{}: {e}", a.out.display()))?;
+    let mut v = json!({ "out": a.out, "at": a.at });
+    let mut ok = true;
+    if let Some(p) = &a.compare {
+        let old = gt_view::raster::load(p)?;
+        let ppm = gt_view::raster::diff_ppm(&img, &old)?;
+        ok = ppm <= a.max_ppm;
+        v["different_ppm"] = json!(ppm);
+    }
+    v["ok"] = json!(ok);
+    Ok((v, ok))
 }

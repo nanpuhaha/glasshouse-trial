@@ -141,9 +141,13 @@ impl Replay {
 
     pub fn load(path: &Path) -> Result<Self, String> {
         let t = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let r: Replay = serde_json::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::parse(&t).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let r: Replay = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if r.format != 1 {
-            return Err(format!("{}: 모르는 기록 형식 {}", path.display(), r.format));
+            return Err(format!("모르는 기록 형식 {}", r.format));
         }
         Ok(r)
     }
