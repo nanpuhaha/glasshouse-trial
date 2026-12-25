@@ -93,6 +93,17 @@ impl Batch {
         ))
     }
 
+    /// 같은 화면을 본 규칙 봇의 답
+    fn expert<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<i64>>> {
+        let v = py.detach(|| self.0.expert());
+        let n = v.len();
+        Ok(
+            Array2::from_shape_vec((n, env::ACTIONS.len()), v.into_iter().flatten().collect())
+                .map_err(bad)?
+                .into_pyarray(py),
+        )
+    }
+
     /// 평가용 전투의 기록(JSON)
     fn replay(&self, i: usize) -> PyResult<String> {
         let e = self.0.envs.get(i).ok_or_else(|| bad("없는 전투 번호"))?;

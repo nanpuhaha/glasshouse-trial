@@ -12,6 +12,7 @@ use gt_core::{
 
 use crate::{
     Replay, Sight,
+    bot::RuleBot,
     sight::{Look, ahead},
 };
 
@@ -170,6 +171,15 @@ impl Env {
         self.past.pop_front();
         self.past.push_back(buttons(&a, 0));
         reward
+    }
+
+    /// 같은 화면을 본 규칙 봇이라면 고를 행동
+    pub fn expert(&self, c: &Content) -> Action {
+        let now = Sight::of(c, &self.state);
+        let old = self.seen.front().unwrap_or(&now).clone();
+        let lag = (now.tick - old.tick) as i32;
+        let plan = RuleBot::advise(c, &old.with_self(&now), lag, HOLD as i32);
+        nearest(Input::NONE, &plan)
     }
 
     /// 화면에서 보이는 것만 숫자로 적는다.
@@ -365,6 +375,22 @@ impl Batch {
         v
     }
 
+    /// 전투마다 규칙 봇의 답. 앞을 그려 보는 계산이 무거워 네 갈래로 나눈다.
+    pub fn expert(&self) -> Vec<Action> {
+        let c = &self.content;
+        let part = self.envs.len().div_ceil(4).max(1);
+        std::thread::scope(|sc| {
+            let hs: Vec<_> = self
+                .envs
+                .chunks(part)
+                .map(|es| sc.spawn(move || es.iter().map(|e| e.expert(c)).collect::<Vec<_>>()))
+                .collect();
+            hs.into_iter()
+                .flat_map(|h| h.join().unwrap_or_default())
+                .collect()
+        })
+    }
+
     /// (보상, 끝난 전투의 결과)
     pub fn step(&mut self, actions: &[Action]) -> (Vec<f32>, Vec<Option<Done>>) {
         let mut rewards = Vec::with_capacity(self.envs.len());
@@ -406,7 +432,7 @@ pub fn lesson(c: &Content, l: &Limits, r: &Replay) -> Result<(Vec<f32>, Vec<Acti
     let inputs: Vec<Input> = r.iter_inputs().collect();
     let (mut obs, mut acts) = (Vec::new(), Vec::new());
     let mut prev = Input::NONE;
-    for w in inputs.chunks_exact(HOLD) {
+    for w in inputs.as_chunks::<HOLD>().0 {
         e.observe(c, &mut obs);
         let a = nearest(prev, w);
         acts.push(a);

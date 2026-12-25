@@ -17,6 +17,11 @@ from stable_baselines3.common.callbacks import BaseCallback
 PICK = range(20_000, 20_100)
 
 
+def score(s: dict) -> float:
+    """이기는 것이 먼저, 그다음 덜 맞고 빨리 끝내는 것"""
+    return s["win_rate"] - 0.01 * s["hits"] - 0.002 * (s["median_win_sec"] or 180)
+
+
 class Watch(BaseCallback):
     def __init__(self, out: Path, every: int):
         super().__init__()
@@ -38,10 +43,9 @@ class Watch(BaseCallback):
         with (self.out / "log.jsonl").open("a") as f:
             f.write(json.dumps(row) + "\n")
         print(row, flush=True)
-        # 이기는 것이 먼저, 그다음 덜 맞고 빨리 끝내는 것
-        score = s["win_rate"] - 0.01 * s["hits"] - 0.002 * (s["median_win_sec"] or 180)
-        if score > self.best:
-            self.best = score
+        now = score(s)
+        if now > self.best:
+            self.best = now
             self.model.save(self.out / "best.zip")
 
 

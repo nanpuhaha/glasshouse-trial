@@ -171,6 +171,12 @@ impl RuleBot {
         }
     }
 
+    /// 지금 화면만 보고 앞으로 n틱 동안 누를 버튼. 학습하는 AI에게 답을 알려 줄 때 쓴다.
+    pub fn advise(c: &Content, see: &Sight, lag: i32, n: i32) -> Vec<Input> {
+        let plan = RuleBot::new(lag).think(c, see);
+        (0..n).map(|t| plan.input(t)).collect()
+    }
+
     /// 전조가 덮은 자리에 있으면 가장 가까운 빈자리
     fn refuge(c: &Content, s: &State) -> Option<i32> {
         let p = &s.player;
