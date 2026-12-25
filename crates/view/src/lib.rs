@@ -23,8 +23,8 @@ pub struct Options {
     /// 방금 맞은 쪽을 밝게 그린다(0~1).
     pub boss_flash: f32,
     pub player_flash: f32,
-    /// 스킬 칸에 적을 키 이름: 공격, 강한 공격, 대시, 보호막
-    pub keys: [String; 4],
+    /// 스킬 칸에 적을 키 이름: 공격, 강한 공격, 대시, 텔레포트, 보호막
+    pub keys: [String; 5],
 }
 
 impl Default for Options {
@@ -35,7 +35,7 @@ impl Default for Options {
             boxes: false,
             boss_flash: 0.0,
             player_flash: 0.0,
-            keys: ["X", "Z", "Space", "A"].map(String::from),
+            keys: ["A", "E", "F", "D", "Ctrl"].map(String::from),
         }
     }
 }

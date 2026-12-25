@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use gt_core::{Button, Content, Input, rng::Rng, state::Hazard};
 
-use crate::sight::{Look, Sight};
+use crate::sight::{Look, Sight, ahead};
 
 /// 화면 정보를 보고 버튼을 고르는 쪽. 상태를 직접 만질 수 없다.
 pub trait Bot {
@@ -30,7 +30,7 @@ impl Bot for RandomBot {
     fn act(&mut self, _: &Content, _: &Sight) -> Input {
         if self.hold == 0 {
             self.hold = 4 + self.rng.below(16);
-            self.now = Input(self.rng.below(256) as u8);
+            self.now = Input(self.rng.below(512) as u16);
         }
         self.hold -= 1;
         self.now
@@ -70,17 +70,6 @@ pub struct RuleBot {
     /// 보이는 화면이 늦은 만큼 공격을 앞으로 밀어 본다.
     lag: i32,
     last: Input,
-}
-
-const fn ahead(h: &Hazard, t: i32) -> Hazard {
-    let mut h = *h;
-    let wait = if h.delay < t { h.delay } else { t };
-    h.delay -= wait;
-    let go = t - wait;
-    h.rect.x += h.vx * go;
-    h.rect.y += h.vy * go;
-    h.active -= go;
-    h
 }
 
 impl RuleBot {
@@ -190,18 +179,17 @@ impl RuleBot {
                 moved = true;
             }
             let blocked = body.y < base || body.top() > w.rect.y;
-            if blocked && soon(w, 3) {
-                if p.dash_cd == 0 {
-                    let d = if w.vx > 0 {
-                        Button::Left
-                    } else {
-                        Button::Right
-                    };
-                    out = Input::of(&[d, Button::Dash]);
-                    moved = true;
-                } else if p.shield_cd == 0 {
-                    out = out.with(Button::Shield);
-                }
+            // 틈에 몸을 맞추지 못했으면 벽 쪽으로 순간 이동해 지나치고, 그것도 안 되면 막는다.
+            if blocked && p.teleport_cd == 0 && soon(w, 10) {
+                let d = if w.vx > 0 {
+                    Button::Left
+                } else {
+                    Button::Right
+                };
+                out = Input::of(&[d, Button::Teleport]);
+                moved = true;
+            } else if blocked && p.shield_cd == 0 && soon(w, 3) {
+                out = out.with(Button::Shield);
             }
         } else if full.is_empty() {
             for h in &sides {
@@ -256,7 +244,13 @@ impl Bot for RuleBot {
     fn act(&mut self, c: &Content, see: &Sight) -> Input {
         let mut out = self.think(c, see);
         // 누르는 순간이 필요한 버튼은 한 틱 떼었다가 다시 누른다. 점프는 높이 뛰려고 계속 누른다.
-        for b in [Button::Dash, Button::Attack, Button::Strong, Button::Shield] {
+        for b in [
+            Button::Dash,
+            Button::Attack,
+            Button::Strong,
+            Button::Shield,
+            Button::Teleport,
+        ] {
             if self.last.has(b) && out.has(b) {
                 out = Input(out.0 & !Input::of(&[b]).0);
             }

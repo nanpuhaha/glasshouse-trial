@@ -28,6 +28,7 @@ pub fn check(c: &Content, s: &State) -> Result<(), String> {
         ("dash_cd", p.dash_cd, j.dash.cooldown),
         ("shield", p.shield, j.shield.ticks),
         ("shield_cd", p.shield_cd, j.shield.cooldown),
+        ("teleport_cd", p.teleport_cd, j.teleport.cooldown),
         ("strong_cd", p.strong_cd, j.strong.cooldown),
         ("attack_cd", p.attack_cd, j.attack.cooldown),
         ("invuln", p.invuln, j.hurt_invuln.max(j.block_invuln)),

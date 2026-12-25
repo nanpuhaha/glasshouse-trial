@@ -146,8 +146,8 @@ fn snapshot_of_other_version_is_refused() {
     assert!(snapshot::load(&[1]).is_err());
 }
 
-fn inputs() -> impl Strategy<Value = Vec<(u8, u32)>> {
-    prop::collection::vec((any::<u8>(), 1u32..40), 1..80)
+fn inputs() -> impl Strategy<Value = Vec<(u16, u32)>> {
+    prop::collection::vec((0u16..512, 1u32..40), 1..80)
 }
 
 proptest! {

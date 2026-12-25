@@ -3,15 +3,20 @@ use std::collections::VecDeque;
 
 use gt_core::{Button, Content, Event, Input, Outcome, State, geom::px, rng::Rng, step};
 
-use crate::{Replay, Sight, sight::Look};
+use crate::{
+    Replay, Sight,
+    sight::{Look, ahead},
+};
 
 /// 한 번 고른 행동이 이어지는 틱.
 pub const HOLD: usize = 4;
-/// 행동 묶음: 이동(왼쪽, 멈춤, 오른쪽), 아래, 점프, 대시, 공격, 강한 공격, 보호막
-pub const ACTIONS: [i64; 7] = [3, 2, 2, 2, 2, 2, 2];
+pub type Action = [i64; 8];
+/// 행동 묶음: 이동(왼쪽, 멈춤, 오른쪽), 아래, 점프, 대시, 공격, 강한 공격, 보호막, 텔레포트
+pub const ACTIONS: Action = [3, 2, 2, 2, 2, 2, 2, 2];
 const SLOTS: usize = 10;
 const PAST: usize = 3;
-pub const OBS: usize = 22 + 7 + SLOTS * 9 + PAST * 8;
+const OWN: usize = 24;
+pub const OBS: usize = OWN + 7 + SLOTS * 9 + PAST * Button::ALL.len();
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -34,13 +39,13 @@ pub struct Env {
     pub state: State,
     seen: VecDeque<Sight>,
     past: VecDeque<Input>,
-    last: [i64; 7],
+    last: Action,
     rng: Rng,
     pub record: Option<Replay>,
 }
 
 /// 고른 행동의 n번째 틱에 누를 버튼. 누르는 순간이 필요한 버튼은 앞의 절반만 누른다.
-pub fn buttons(a: &[i64; 7], n: usize) -> Input {
+pub fn buttons(a: &Action, n: usize) -> Input {
     let mut i = Input::NONE;
     let mut on = |yes: bool, b: Button| {
         if yes {
@@ -56,6 +61,7 @@ pub fn buttons(a: &[i64; 7], n: usize) -> Input {
     on(a[4] == 1 && tap, Button::Attack);
     on(a[5] == 1 && tap, Button::Strong);
     on(a[6] == 1 && tap, Button::Shield);
+    on(a[7] == 1 && tap, Button::Teleport);
     i
 }
 
@@ -67,7 +73,7 @@ impl Env {
             state,
             seen: VecDeque::from([first]),
             past: VecDeque::from([Input::NONE; PAST]),
-            last: [1, 0, 0, 0, 0, 0, 0],
+            last: [1, 0, 0, 0, 0, 0, 0, 0],
             rng: Rng::new(noise ^ 0x51AB_77E1_0C0D_E001),
             record,
         }
@@ -88,7 +94,7 @@ impl Env {
     }
 
     /// 행동 하나를 HOLD틱 동안 하고 보상을 돌려준다.
-    pub fn act(&mut self, c: &Content, l: &Limits, mut a: [i64; 7]) -> f32 {
+    pub fn act(&mut self, c: &Content, l: &Limits, mut a: Action) -> f32 {
         if self.rng.below(1000) < l.slip_permille {
             a = self.last;
         }
@@ -156,6 +162,8 @@ impl Env {
             t,
             part(p.strong_cd, j.strong.cooldown),
             b(p.strong_cd == 0),
+            part(p.teleport_cd, j.teleport.cooldown),
+            b(p.teleport_cd == 0),
             part(p.drop, 12),
             b(p.y > 0 && p.grounded),
             1.0 - self.state.tick as f32 / c.stage.time_limit as f32,
@@ -173,7 +181,14 @@ impl Env {
                 _ => 0.0,
             },
         ]);
-        let mut hz: Vec<_> = old.hazards.iter().collect();
+        // 늦게 본 만큼 앞으로 밀어 지금의 자리를 어림해 준다. 새로 나온 공격은 여전히 늦게 보인다.
+        let lag = (now.tick - old.tick) as i32;
+        let mut hz: Vec<_> = old
+            .hazards
+            .iter()
+            .map(|h| ahead(h, lag))
+            .filter(|h| h.active > 0)
+            .collect();
         hz.sort_by_key(|h| ((h.rect.center_x() - mx).abs(), h.rect.y, h.pattern));
         for n in 0..SLOTS {
             match hz.get(n) {
@@ -267,7 +282,7 @@ impl Batch {
     }
 
     /// (보상, 끝난 전투의 결과)
-    pub fn step(&mut self, actions: &[[i64; 7]]) -> (Vec<f32>, Vec<Option<Done>>) {
+    pub fn step(&mut self, actions: &[Action]) -> (Vec<f32>, Vec<Option<Done>>) {
         let mut rewards = Vec::with_capacity(self.envs.len());
         let mut dones = Vec::with_capacity(self.envs.len());
         for (i, a) in actions.iter().enumerate() {
@@ -338,7 +353,7 @@ mod tests {
         let mut b = Batch::evaluation(c.clone(), LIMITS, &[7, 8], "random");
         let mut r = Rng::new(3);
         for _ in 0..3000 {
-            let a: Vec<[i64; 7]> = (0..2)
+            let a: Vec<Action> = (0..2)
                 .map(|_| ACTIONS.map(|n| r.below(n as u32) as i64))
                 .collect();
             b.step(&a);
@@ -360,7 +375,7 @@ mod tests {
         .state(&c, 1)
         .unwrap();
         let mut e = Env::new(&c, s, 0, None);
-        let slot = 22 + 7;
+        let slot = OWN + 7;
         let mut first = None;
         for t in 1..=30 {
             e.tick(&c, &LIMITS, Input::of(&[Button::Right]));

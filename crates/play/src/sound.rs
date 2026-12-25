@@ -111,7 +111,7 @@ impl Bank {
     pub fn of(&self, e: &Event) -> Option<&Handle<AudioSource>> {
         Some(match e {
             Event::Jump => &self.jump,
-            Event::Dash => &self.dash,
+            Event::Dash | Event::Teleport => &self.dash,
             Event::Swing {
                 kind: SwingKind::Attack,
             } => &self.swing,

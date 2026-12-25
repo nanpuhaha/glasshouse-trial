@@ -4,6 +4,7 @@ pub mod data;
 pub mod diff;
 pub mod env;
 pub mod evidence;
+pub mod keymap;
 pub mod replay;
 pub mod run;
 pub mod scenario;
@@ -11,6 +12,7 @@ pub mod session;
 pub mod sight;
 
 pub use bot::Bot;
+pub use keymap::Keymap;
 pub use replay::Replay;
 pub use scenario::{Scenario, Setup};
 pub use session::Session;

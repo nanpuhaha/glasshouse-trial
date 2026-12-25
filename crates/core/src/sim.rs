@@ -12,6 +12,7 @@ use crate::{
 pub enum Event {
     Jump,
     Dash,
+    Teleport,
     Swing { kind: SwingKind },
     ShieldUp,
     ShieldBlock { pattern: u8 },
@@ -65,6 +66,7 @@ fn player_act(c: &Content, s: &mut State, input: Input, ev: &mut Vec<Event>) {
         &mut p.invuln,
         &mut p.shield,
         &mut p.shield_cd,
+        &mut p.teleport_cd,
         &mut p.attack_cd,
         &mut p.strong_cd,
         &mut p.drop,
@@ -85,6 +87,7 @@ fn player_act(c: &Content, s: &mut State, input: Input, ev: &mut Vec<Event>) {
         attack,
         strong,
         shield,
+        teleport,
     } = &mut p.buffers;
     for (b, t) in [
         (Button::Jump, jump),
@@ -92,6 +95,7 @@ fn player_act(c: &Content, s: &mut State, input: Input, ev: &mut Vec<Event>) {
         (Button::Attack, attack),
         (Button::Strong, strong),
         (Button::Shield, shield),
+        (Button::Teleport, teleport),
     ] {
         down(t);
         if input.has(b) && !prev.has(b) {
@@ -130,6 +134,21 @@ fn player_act(c: &Content, s: &mut State, input: Input, ev: &mut Vec<Event>) {
         p.swing = None;
         p.vy = 0;
         ev.push(Event::Dash);
+    }
+
+    // 텔레포트도 공격을 끊는다. 지나는 자리의 공격에는 닿지 않지만, 나온 자리에서는 맞을 수 있다.
+    p.jumped_by = 0;
+    if p.buffers.teleport > 0 && p.teleport_cd == 0 && p.dash == 0 {
+        p.buffers.teleport = 0;
+        p.teleport_cd = j.teleport.cooldown;
+        if input.dir() != 0 {
+            p.facing = input.dir();
+        }
+        p.swing = None;
+        let to = (p.x + p.facing * px(j.teleport.distance)).clamp(0, px(c.stage.width - j.w));
+        p.jumped_by = to - p.x;
+        p.x = to;
+        ev.push(Event::Teleport);
     }
 
     if p.dash == 0 && p.swing.is_none() {
@@ -427,7 +446,7 @@ fn player_hits_boss(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
 }
 
 fn hazards_hit_player(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
-    if s.player.invuln > 0 || s.player.dash > 0 {
+    if s.player.invuln > 0 {
         return;
     }
     let body = s.player_rect(c);

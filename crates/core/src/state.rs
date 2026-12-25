@@ -39,6 +39,9 @@ pub struct Player {
     pub invuln: i32,
     pub shield: i32,
     pub shield_cd: i32,
+    pub teleport_cd: i32,
+    /// 방금 순간 이동한 거리. 다음 틱에 0이 된다.
+    pub jumped_by: i32,
     pub swing: Option<SwingState>,
     pub attack_cd: i32,
     pub strong_cd: i32,
@@ -69,6 +72,7 @@ pub struct Buffers {
     pub attack: i32,
     pub strong: i32,
     pub shield: i32,
+    pub teleport: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,6 +131,8 @@ impl State {
                 invuln: 0,
                 shield: 0,
                 shield_cd: 0,
+                teleport_cd: 0,
+                jumped_by: 0,
                 swing: None,
                 attack_cd: 0,
                 strong_cd: 0,

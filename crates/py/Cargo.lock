@@ -61,6 +61,7 @@ dependencies = [
 name = "gt-py"
 version = "0.1.0"
 dependencies = [
+ "gt-core",
  "gt-harness",
  "numpy",
  "pyo3",

@@ -24,4 +24,10 @@
         inputs: [(5, "none"), (4, "down+jump")], ticks: 60, expect: [EndY(0, 0), PeakY(110, 110)]),
     (name: "발판 끝에서 조금 늦게 눌러도 뛴다", seed: 1, setup: (player_x: 350, player_y: 110, wait: 100000),
         inputs: [(10, "right"), (15, "right+jump")], ticks: 25, expect: [EndY(180, 240)]),
+    (name: "텔레포트 거리", seed: 1, setup: (player_x: 300, wait: 100000),
+        inputs: [(1, "right+teleport")], ticks: 40, expect: [EndX(470, 482), EndY(0, 0)]),
+    (name: "텔레포트는 벽을 넘지 않는다", seed: 1, setup: (player_x: 60, wait: 100000),
+        inputs: [(1, "left+teleport")], ticks: 40, expect: [EndX(0, 0)]),
+    (name: "텔레포트는 바로 다시 나가지 않는다", seed: 1, setup: (player_x: 300, wait: 100000),
+        inputs: [(1, "teleport"), (60, "none"), (1, "teleport")], ticks: 100, expect: [EndX(470, 470)]),
 ]

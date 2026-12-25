@@ -34,7 +34,7 @@ pub fn boxes(s: &mut Scene, c: &Content, st: &State) {
     }
 }
 
-pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; 4]) {
+pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; 5]) {
     // 보스 체력
     let (x, y, w) = (240.0, 26.0, 800.0);
     s.rect(x - 3.0, y - 3.0, w + 6.0, 20.0, INK.a(0.85));
@@ -99,27 +99,28 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; 4]) {
         ("공격", p.attack_cd, j.attack.cooldown),
         ("강공격", p.strong_cd, j.strong.cooldown),
         ("대시", p.dash_cd, j.dash.cooldown),
+        ("텔레포트", p.teleport_cd, j.teleport.cooldown),
         ("보호막", p.shield_cd, j.shield.cooldown),
     ];
     for (i, ((name, cd, max), key)) in cells.iter().zip(keys).enumerate() {
-        let x = 400.0 + i as f32 * 104.0;
+        let x = 370.0 + i as f32 * 90.0;
         let y = FLOOR + 32.0;
         let ready = *cd == 0;
         s.rect(
             x,
             y,
-            94.0,
+            84.0,
             44.0,
             if ready { Color::hex(0x35_61_58) } else { INK },
         );
         if !ready {
             let f = 1.0 - *cd as f32 / (*max).max(1) as f32;
-            s.rect(x, y, 94.0 * f, 44.0, Color::hex(0x35_61_58).a(0.45));
+            s.rect(x, y, 84.0 * f, 44.0, Color::hex(0x35_61_58).a(0.45));
         }
         s.text(
-            x + 47.0,
+            x + 42.0,
             y + 14.0,
-            16.0,
+            15.0,
             Align::Center,
             if ready { PAPER } else { DIM },
             *name,
@@ -129,6 +130,6 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; 4]) {
         } else {
             format!("{:.1}", *cd as f32 / TICKS_PER_SEC as f32)
         };
-        s.text(x + 47.0, y + 33.0, 14.0, Align::Center, DIM, under);
+        s.text(x + 42.0, y + 33.0, 14.0, Align::Center, DIM, under);
     }
 }

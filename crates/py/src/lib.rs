@@ -67,7 +67,7 @@ impl Batch {
         if a.shape() != [self.0.envs.len(), env::ACTIONS.len()] {
             return Err(bad(format!("행동의 모양이 {:?}", a.shape())));
         }
-        let acts: Vec<[i64; 7]> = a
+        let acts: Vec<env::Action> = a
             .rows()
             .into_iter()
             .map(|r| std::array::from_fn(|i| r[i]))
@@ -133,11 +133,33 @@ fn rule_bot(seeds: Vec<u64>, delay: usize) -> PyResult<Vec<(bool, u32, u32)>> {
         .collect()
 }
 
+/// 기록의 입력을 보지도 않고 다른 시드에 그대로 튼다. 시드마다 이겼는지 돌려준다.
+#[pyfunction]
+fn blind(replay: &str, seeds: Vec<u64>) -> PyResult<Vec<bool>> {
+    let c = data::builtin().map_err(bad)?;
+    let r = Replay::parse(replay).map_err(bad)?;
+    let l = Limits {
+        delay: 0,
+        slip_permille: 0,
+    };
+    Ok(seeds
+        .iter()
+        .map(|s| {
+            let mut e = env::Env::new(&c, gt_core::State::new(&c, *s), 0, None);
+            r.iter_inputs().for_each(|i| {
+                e.tick(&c, &l, i);
+            });
+            e.state.outcome == Some(gt_core::Outcome::Win)
+        })
+        .collect())
+}
+
 #[pymodule]
 fn gt_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Batch>()?;
     m.add_function(wrap_pyfunction!(feed, m)?)?;
     m.add_function(wrap_pyfunction!(rule_bot, m)?)?;
+    m.add_function(wrap_pyfunction!(blind, m)?)?;
     m.add("OBS", env::OBS)?;
     m.add("ACTIONS", env::ACTIONS.to_vec())?;
     m.add("HOLD", env::HOLD)?;

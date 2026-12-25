@@ -37,7 +37,7 @@ def test_same_seed_and_actions_give_same_batch():
 
 class Still:
     def predict(self, obs, deterministic=True):
-        return np.tile([1, 0, 0, 0, 0, 0, 0], (len(obs), 1)), None
+        return np.tile([1] + [0] * (len(gt_env.ACTIONS) - 1), (len(obs), 1)), None
 
 
 def test_standing_still_loses():

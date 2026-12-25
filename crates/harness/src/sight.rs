@@ -51,3 +51,15 @@ impl Sight {
         self
     }
 }
+
+/// 보이는 속도와 남은 예고 시간으로 t틱 뒤의 자리를 어림한다. 사람도 이렇게 미리 본다.
+pub const fn ahead(h: &Hazard, t: i32) -> Hazard {
+    let mut h = *h;
+    let wait = if h.delay < t { h.delay } else { t };
+    h.delay -= wait;
+    let go = t - wait;
+    h.rect.x += h.vx * go;
+    h.rect.y += h.vy * go;
+    h.active -= go;
+    h
+}

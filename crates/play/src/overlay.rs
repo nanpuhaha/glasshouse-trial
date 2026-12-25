@@ -1,7 +1,7 @@
 //! 게임 위에 겹치는 안내, 입력 표시, 결과.
 use gt_core::{Button, Input, Outcome, TICKS_PER_SEC};
-use gt_harness::Session;
-use gt_view::{Align, Color, Scene};
+use gt_harness::{Keymap, Session, keymap};
+use gt_view::{Align, Color, FLOOR, Scene};
 
 const INK: Color = Color::hex(0x0c_15_19);
 const PAPER: Color = Color::hex(0xe9_f3_ee);
@@ -12,11 +12,14 @@ pub struct Look<'a> {
     pub speed: f32,
     pub paused: bool,
     pub help: bool,
+    pub keys: &'a Keymap,
+    /// 키 설정 화면: (고른 줄, 새 키를 기다리는 중)
+    pub setting: Option<(usize, bool)>,
     pub note: &'a str,
 }
 
 pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
-    keys(s, g.last_input);
+    pressed(s, g.last_input);
 
     let mode = match (&g.watch, &g.drill) {
         (Some(w), _) => {
@@ -48,12 +51,14 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
             format!("속도 {:.0}%", l.speed * 100.0),
         );
     }
-    if !l.note.is_empty() {
+    if !l.note.is_empty() && l.setting.is_none() {
         s.text(640.0, 130.0, 19.0, Align::Center, PAPER, l.note);
     }
 
-    if l.help {
-        help(s);
+    if let Some((row, waiting)) = l.setting {
+        setting(s, l.keys, row, waiting, l.note);
+    } else if l.help {
+        help(s, l.keys);
     } else if g.watch.as_ref().is_some_and(|w| w.done()) {
         panel(
             s,
@@ -104,31 +109,74 @@ fn secs(t: usize) -> f32 {
     t as f32 / TICKS_PER_SEC as f32
 }
 
-fn keys(s: &mut Scene, i: Input) {
-    let (x, y) = (850.0, 642.0);
-    let cells = [
-        (Button::Left, "←", 0.0, 24.0),
-        (Button::Down, "↓", 38.0, 24.0),
-        (Button::Right, "→", 76.0, 24.0),
-        (Button::Strong, "강", 130.0, 24.0),
-        (Button::Attack, "공", 168.0, 24.0),
-        (Button::Jump, "점프", 206.0, 24.0),
-        (Button::Dash, "대시", 262.0, 24.0),
-        (Button::Shield, "막", 318.0, 24.0),
-    ];
-    for (b, name, dx, dy) in cells {
-        let w = if name.chars().count() > 1 { 52.0 } else { 34.0 };
+fn pressed(s: &mut Scene, i: Input) {
+    let (mut x, y) = (846.0, FLOOR + 32.0);
+    for (b, name, w) in [
+        (Button::Left, "←", 30.0),
+        (Button::Down, "↓", 30.0),
+        (Button::Right, "→", 30.0),
+        (Button::Attack, "공격", 44.0),
+        (Button::Strong, "강", 30.0),
+        (Button::Jump, "점프", 44.0),
+        (Button::Dash, "대시", 44.0),
+        (Button::Teleport, "텔포", 44.0),
+        (Button::Shield, "막", 30.0),
+    ] {
         let on = i.has(b);
-        s.rect(x + dx, y + dy - 10.0, w, 30.0, if on { FLAME } else { INK });
+        s.rect(x, y + 7.0, w, 30.0, if on { FLAME } else { INK });
         s.text(
-            x + dx + w / 2.0,
-            y + dy + 5.0,
+            x + w / 2.0,
+            y + 22.0,
             15.0,
             Align::Center,
             if on { INK } else { DIM },
             name,
         );
+        x += w + 4.0;
     }
+}
+
+/// 키 설정의 줄 수. 마지막 줄은 기본값으로 되돌리기다.
+pub const ROWS: usize = Button::ALL.len() + 1;
+
+fn setting(s: &mut Scene, m: &Keymap, row: usize, waiting: bool, note: &str) {
+    let (x, y, w, h) = (390.0, 78.0, 500.0, 500.0);
+    s.rect(x, y, w, h, INK.a(0.95));
+    s.rect(x, y, w, 4.0, FLAME);
+    s.text(640.0, y + 34.0, 26.0, Align::Center, PAPER, "키 설정");
+    let line = |i: usize| y + 78.0 + i as f32 * 36.0;
+    s.rect(x + 24.0, line(row) - 16.0, w - 48.0, 32.0, FLAME.a(0.22));
+    for (i, (b, _)) in m.rows().enumerate() {
+        s.text(
+            x + 44.0,
+            line(i),
+            19.0,
+            Align::Left,
+            PAPER,
+            keymap::title(b),
+        );
+        let (t, c) = if waiting && i == row {
+            ("새 키를 누르세요", PAPER)
+        } else {
+            (m.label(b), FLAME)
+        };
+        s.text(x + w - 44.0, line(i), 19.0, Align::Right, c, t);
+    }
+    s.text(
+        640.0,
+        line(ROWS - 1),
+        19.0,
+        Align::Center,
+        PAPER,
+        "기본값으로 되돌리기",
+    );
+    s.text(640.0, y + h - 62.0, 17.0, Align::Center, PAPER, note);
+    let tip = if waiting {
+        "Esc: 그만두기"
+    } else {
+        "↑ ↓ 고르기    Enter 바꾸기    Esc 닫기"
+    };
+    s.text(640.0, y + h - 32.0, 17.0, Align::Center, DIM, tip);
 }
 
 fn panel(s: &mut Scene, title: &str, lines: &[&str]) {
@@ -149,21 +197,27 @@ fn panel(s: &mut Scene, title: &str, lines: &[&str]) {
     }
 }
 
-fn help(s: &mut Scene) {
-    let (x, y, w, h) = (240.0, 110.0, 800.0, 450.0);
+fn help(s: &mut Scene, m: &Keymap) {
+    let (x, y, w, h) = (220.0, 82.0, 840.0, 500.0);
     s.rect(x, y, w, h, INK.a(0.93));
     s.rect(x, y, w, 4.0, FLAME);
-    s.text(640.0, y + 40.0, 30.0, Align::Center, PAPER, "온실지기 훈련");
+    s.text(640.0, y + 38.0, 30.0, Align::Center, PAPER, "온실지기 훈련");
+    let k = |b| m.label(b).to_string();
     let left = [
-        ("← →", "이동"),
-        ("C", "점프 (길게 누르면 높이)"),
-        ("↓ + C", "발판에서 내려오기"),
-        ("X", "등불 휘두르기"),
-        ("Z", "강한 공격"),
-        ("Space", "대시 (지나는 동안 안 맞음)"),
-        ("A", "보호막 (한 번 막음)"),
+        (format!("{} {}", k(Button::Left), k(Button::Right)), "이동"),
+        (k(Button::Jump), "점프 (길게 누르면 높이)"),
+        (
+            format!("{} + {}", k(Button::Down), k(Button::Jump)),
+            "발판에서 내려오기",
+        ),
+        (k(Button::Attack), "기본 공격"),
+        (k(Button::Strong), "강한 공격"),
+        (k(Button::Dash), "대시"),
+        (k(Button::Teleport), "텔레포트"),
+        (k(Button::Shield), "보호막 (한 번 막음)"),
     ];
     let right = [
+        ("K", "키 설정"),
         ("R / N", "같은 판 / 새로운 판"),
         ("P", "멈춤"),
         ("- / =", "느리게 / 빠르게"),
@@ -171,25 +225,26 @@ fn help(s: &mut Scene) {
         ("3", "맞으면 저절로 되돌아가기"),
         ("B / T", "규칙 봇 / 추천 시범 보기"),
         ("H / M", "판정 보기 / 소리 끄기"),
-    ];
-    for (col, list) in [(x + 40.0, left), (x + 430.0, right)] {
-        for (i, (k, d)) in list.iter().enumerate() {
+    ]
+    .map(|(a, b)| (a.to_string(), b));
+    for (col, list) in [(x + 40.0, left), (x + 460.0, right)] {
+        for (i, (k, d)) in list.into_iter().enumerate() {
             let yy = y + 92.0 + i as f32 * 36.0;
-            s.text(col, yy, 19.0, Align::Left, FLAME, *k);
-            s.text(col + 92.0, yy, 18.0, Align::Left, PAPER, *d);
+            s.text(col, yy, 19.0, Align::Left, FLAME, k);
+            s.text(col + 130.0, yy, 18.0, Align::Left, PAPER, d);
         }
     }
     s.text(
         640.0,
-        y + 368.0,
+        y + 400.0,
         18.0,
         Align::Center,
         DIM,
-        "예고된 자리를 피하고, 보스가 김을 뿜으며 과열되면 몰아서 공격하세요.",
+        "대시와 텔레포트에는 무적이 없어요. 보스가 김을 뿜으며 과열되면 몰아서 공격하세요.",
     );
     s.text(
         640.0,
-        y + 414.0,
+        y + 452.0,
         21.0,
         Align::Center,
         FLAME,

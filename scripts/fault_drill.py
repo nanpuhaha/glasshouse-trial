@@ -15,7 +15,7 @@ STATE = "crates/core/src/state.rs"
 
 # 이름, 파일, 원래 코드, 버그가 든 코드, 잡아야 하는 검사(None이면 cargo 시험)
 FAULTS = [
-    ("dash-hit", SIM, "if s.player.invuln > 0 || s.player.dash > 0 {", "if s.player.invuln > 0 {",
+    ("dash-safe", SIM, "if s.player.invuln > 0 {", "if s.player.invuln > 0 || s.player.dash > 0 {",
      ["run", "--scenario", "data/scenarios"]),
     ("wall-gap", SIM, "let max_x = px(c.stage.width - j.w);", "let max_x = px(c.stage.width - j.w + 12);",
      ["run", "--bot", "random", "--seeds", "0..60"]),

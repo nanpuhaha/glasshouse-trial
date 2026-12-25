@@ -12,6 +12,7 @@ name = "gt_env"
 crate-type = ["cdylib"]
 
 [dependencies]
+gt-core = { path = "../core" }
 gt-harness = { path = "../harness" }
 numpy = "=0.30.0"
 pyo3 = { version = "=0.30.1", features = ["abi3-py312"] }

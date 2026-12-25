@@ -466,7 +466,9 @@ pub fn boss(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, f
 pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, flash: f32) {
     let p = &cur.player;
     let (w, h) = (c.job.w as f32, c.job.h as f32);
-    let x = sx(lerp(prev.player.x, p.x, alpha));
+    // 순간 이동한 틱은 사이를 잇지 않고 나온 자리에 그린다.
+    let from = if p.jumped_by != 0 { p.x } else { prev.player.x };
+    let x = sx(lerp(from, p.x, alpha));
     let foot = sy(lerp(prev.player.y, p.y, alpha));
     let d = p.facing as f32;
     let mid = x + w / 2.0;
@@ -475,6 +477,23 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
     let ghost = p.invuln > 0 && (cur.tick / 4).is_multiple_of(2);
     let fade = if ghost { 0.45 } else { 1.0 };
     let body = |k: Color| k.mix(WHITE, flash * 0.8).a(fade);
+
+    // 텔레포트 직후 잠깐 떠난 자리와 나온 자리에 불티가 남는다.
+    let since = c.job.teleport.cooldown - p.teleport_cd;
+    if p.teleport_cd > 0 && since < 14 {
+        let k = 1.0 - (since as f32 + alpha) / 15.0;
+        for i in 0..8 {
+            let a = TAU * i as f32 / 8.0;
+            let r = 14.0 + (1.0 - k) * 34.0;
+            s.circle(
+                mid + a.cos() * r,
+                foot - h / 2.0 + a.sin() * r,
+                5.0 * k,
+                FLAME.a(0.9 * k),
+            );
+        }
+        s.circle(mid, foot - h / 2.0, 34.0 * k, FLAME.a(0.35 * k));
+    }
 
     if p.dash > 0 {
         for i in 1..4 {

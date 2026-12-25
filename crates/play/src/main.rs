@@ -4,7 +4,7 @@ mod overlay;
 mod paint;
 mod sound;
 
-use std::{num::NonZeroU32, path::PathBuf};
+use std::{env::var_os, num::NonZeroU32, path::PathBuf};
 
 use bevy::{
     prelude::*,
@@ -13,7 +13,7 @@ use bevy::{
 };
 use clap::Parser;
 use gt_core::{Button, Event as Hit, Input, TICKS_PER_SEC};
-use gt_harness::{Replay, Session, data, run};
+use gt_harness::{Keymap, Replay, Session, data, keymap, run};
 
 /// 추천 시범. 학습이 끝나면 여기에 AI 기록이 들어간다.
 const SHOWCASE: Option<&str> = None;
@@ -33,6 +33,9 @@ struct Args {
     /// 기록을 저장할 폴더
     #[arg(long, default_value = "replays")]
     save: PathBuf,
+    /// 키 설정 파일. 없으면 사용자 설정 폴더를 쓴다
+    #[arg(long)]
+    keys: Option<PathBuf>,
     /// 화면 하나를 저장하고 끝낸다(자동 확인용)
     #[arg(long)]
     shot: Option<PathBuf>,
@@ -60,21 +63,51 @@ struct Game {
     note: String,
     note_left: f32,
     save: PathBuf,
+    keys: Keymap,
+    keys_file: PathBuf,
+    setting: Option<(usize, bool)>,
 }
 
 const SPEEDS: [f32; 5] = [0.25, 0.5, 0.75, 1.0, 1.5];
 
-const KEYS: [(KeyCode, Button); 9] = [
-    (KeyCode::ArrowLeft, Button::Left),
-    (KeyCode::ArrowRight, Button::Right),
-    (KeyCode::ArrowDown, Button::Down),
-    (KeyCode::KeyC, Button::Jump),
-    (KeyCode::Space, Button::Dash),
-    (KeyCode::KeyV, Button::Dash),
-    (KeyCode::KeyX, Button::Attack),
-    (KeyCode::KeyZ, Button::Strong),
-    (KeyCode::KeyA, Button::Shield),
-];
+/// 키 이름과 실제 키. 이름 목록에 있는데 여기 빠지면 시험이 알려 준다.
+const CODES: [(&str, KeyCode); keymap::KEYS.len()] = {
+    macro_rules! same {
+        ($($k:ident)*) => { [$((stringify!($k), KeyCode::$k)),*] };
+    }
+    same! {
+        ArrowLeft ArrowRight ArrowUp ArrowDown Space ControlLeft ControlRight ShiftLeft ShiftRight
+        AltLeft AltRight Tab Comma Slash Semicolon Quote BracketLeft BracketRight Backslash
+        Backquote Insert Delete Home End PageUp PageDown KeyA KeyC KeyD KeyE KeyF KeyG KeyI KeyJ
+        KeyL KeyO KeyQ KeyS KeyU KeyV KeyW KeyX KeyY KeyZ Digit4 Digit5 Digit6 Digit7 Digit8 Digit9
+        Digit0 Numpad0 Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6 Numpad7 Numpad8 Numpad9
+        F2 F3 F4 F5 F6 F7 F8
+    }
+};
+
+fn code(name: &str) -> Option<KeyCode> {
+    CODES.iter().find(|c| c.0 == name).map(|c| c.1)
+}
+
+fn bindings(m: &Keymap) -> Vec<(KeyCode, Button)> {
+    m.rows().filter_map(|(b, k)| Some((code(k)?, b))).collect()
+}
+
+/// 사용자별 설정 폴더. 없으면 지금 폴더를 쓴다.
+fn keys_file() -> PathBuf {
+    let base = if cfg!(windows) {
+        var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    };
+    base.unwrap_or_default()
+        .join("glasshouse-trial")
+        .join("keys.json")
+}
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
@@ -87,7 +120,18 @@ fn main() -> Result<(), String> {
         s.watch(Replay::load(p)?)?;
         s.seek(args.at)?;
     }
+    let file = args.keys.clone().unwrap_or_else(keys_file);
+    let (keys, trouble) = match Keymap::load(&file) {
+        Ok(k) => (k, String::new()),
+        Err(e) => (
+            Keymap::default(),
+            format!("키 설정을 읽지 못해 기본 키로 시작해요: {e}"),
+        ),
+    };
     let game = Game {
+        keys,
+        keys_file: file,
+        setting: None,
         help: args.replay.is_none() && args.shot.is_none(),
         paused: args.shot.is_some(),
         s,
@@ -99,8 +143,8 @@ fn main() -> Result<(), String> {
         saved: false,
         boss_flash: 0.0,
         player_flash: 0.0,
-        note: String::new(),
-        note_left: 0.0,
+        note_left: if trouble.is_empty() { 0.0 } else { 8.0 },
+        note: trouble,
         save: args.save.clone(),
     };
     App::new()
@@ -183,7 +227,16 @@ impl Game {
 
 fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
     let hit = |k| keys.just_pressed(k);
-    for (k, b) in KEYS {
+    if g.setting.is_some() {
+        change_keys(&keys, &mut g);
+        return;
+    }
+    if hit(KeyCode::KeyK) {
+        g.setting = Some((0, false));
+        g.tapped = Input::NONE;
+        return;
+    }
+    for (k, b) in bindings(&g.keys) {
         if hit(k) {
             g.tapped = g.tapped.with(b);
         }
@@ -273,6 +326,68 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
     }
 }
 
+/// 키 설정 화면. 바꿀 때마다 파일에 저장한다.
+fn change_keys(keys: &ButtonInput<KeyCode>, g: &mut Game) {
+    let Some((row, waiting)) = g.setting else {
+        return;
+    };
+    let hit = |k| keys.just_pressed(k);
+    if waiting {
+        if hit(KeyCode::Escape) {
+            g.setting = Some((row, false));
+            return;
+        }
+        let Some(k) = keys.get_just_pressed().next() else {
+            return;
+        };
+        let Some((b, _)) = g.keys.rows().nth(row) else {
+            return;
+        };
+        let name = CODES.iter().find(|c| c.1 == *k).map_or("", |c| c.0);
+        match g.keys.set(b, name) {
+            Ok(other) => {
+                g.setting = Some((row, false));
+                let mut t = format!("{}: {}", keymap::title(b), g.keys.label(b));
+                if let Some(o) = other {
+                    t += &format!(
+                        ", {}: {}로 서로 바꿨어요",
+                        keymap::title(o),
+                        g.keys.label(o)
+                    );
+                }
+                store_keys(g, t);
+            }
+            Err(_) => g.say("메뉴가 쓰거나 쓸 수 없는 키예요. 다른 키를 눌러 주세요"),
+        }
+        return;
+    }
+    if hit(KeyCode::Escape) || hit(KeyCode::KeyK) {
+        g.setting = None;
+        g.tapped = Input::NONE;
+    } else if hit(KeyCode::ArrowDown) {
+        g.setting = Some(((row + 1) % overlay::ROWS, false));
+    } else if hit(KeyCode::ArrowUp) {
+        g.setting = Some(((row + overlay::ROWS - 1) % overlay::ROWS, false));
+    } else if hit(KeyCode::Enter) {
+        if row + 1 == overlay::ROWS {
+            g.keys = Keymap::default();
+            store_keys(g, "기본 키로 되돌렸어요".into());
+        } else {
+            g.setting = Some((row, true));
+        }
+    }
+}
+
+fn store_keys(g: &mut Game, done: String) {
+    match g.keys.save(&g.keys_file) {
+        Ok(()) => g.say(done),
+        Err(e) => {
+            warn!("키 설정을 저장하지 못함: {e}");
+            g.say("바꿨지만 저장하지 못했어요. 다음에 켜면 돌아가요");
+        }
+    }
+}
+
 fn advance(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -287,7 +402,7 @@ fn advance(
     if g.note_left <= 0.0 {
         g.note.clear();
     }
-    if g.help {
+    if g.help || g.setting.is_some() {
         return;
     }
     let one = 1.0 / f64::from(TICKS_PER_SEC);
@@ -300,10 +415,10 @@ fn advance(
         // 창을 옮기다 멈춘 시간까지 한꺼번에 따라잡지 않는다.
         g.clock += (f64::from(dt) * f64::from(SPEEDS[g.speed])).min(0.1);
     }
-    let held = KEYS
-        .iter()
+    let held = bindings(&g.keys)
+        .into_iter()
         .filter(|(k, _)| keys.pressed(*k))
-        .fold(Input::NONE, |i, (_, b)| i.with(*b));
+        .fold(Input::NONE, |i, (_, b)| i.with(b));
     while g.clock >= one {
         g.clock -= one;
         let input = Input(held.0 | g.tapped.0);
@@ -344,5 +459,18 @@ fn smoke(
         } else {
             AppExit::error()
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_key_name_has_a_code() {
+        for (name, _) in keymap::KEYS {
+            assert!(code(name).is_some(), "{name}");
+        }
+        assert_eq!(bindings(&Keymap::default()).len(), Button::ALL.len());
     }
 }

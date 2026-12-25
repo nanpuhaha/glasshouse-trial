@@ -9,6 +9,7 @@ use bevy::{
     sprite::Anchor,
     sprite_render::AlphaMode2d,
 };
+use gt_core::Button;
 use gt_view::{Align, HEIGHT, Options, Shape, WIDTH};
 
 use crate::{Game, SPEEDS, overlay};
@@ -139,6 +140,14 @@ pub fn paint(
         boxes: g.boxes,
         boss_flash: g.boss_flash,
         player_flash: g.player_flash,
+        keys: [
+            Button::Attack,
+            Button::Strong,
+            Button::Dash,
+            Button::Teleport,
+            Button::Shield,
+        ]
+        .map(|b| g.keys.label(b).to_string()),
         ..default()
     };
     let mut scene = gt_view::draw(&g.s.content, &g.s.prev, &g.s.cur, alpha, &o);
@@ -146,6 +155,8 @@ pub fn paint(
         speed: SPEEDS[g.speed],
         paused: g.paused,
         help: g.help,
+        keys: &g.keys,
+        setting: g.setting,
         note: &g.note,
     };
     overlay::draw(&mut scene, &g.s, &look);

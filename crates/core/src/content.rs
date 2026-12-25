@@ -56,8 +56,18 @@ pub struct Job {
     pub attack: Swing,
     pub strong: Swing,
     pub shield: Shield,
+    pub teleport: Teleport,
 }
 
+/// 누른 방향으로 순간 이동한다. 무적은 없다.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Teleport {
+    pub distance: i32,
+    pub cooldown: i32,
+}
+
+/// 빠르게 달려 나간다. 무적은 없다.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Dash {

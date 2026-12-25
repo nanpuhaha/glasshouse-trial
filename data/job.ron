@@ -22,4 +22,6 @@
     // 불꽃 내려치기
     strong: (startup: 18, active: 4, recovery: 20, cooldown: 240, damage: 50, reach: 190, y: 0, h: 80, move_permille: 0),
     shield: (ticks: 45, cooldown: 600),
+    // 불빛이 닿는 곳으로 순간 이동. 무적은 없다
+    teleport: (distance: 170, cooldown: 180),
 )

@@ -8,8 +8,8 @@
         inputs: [], ticks: 150, expect: [HitBy("water")]),
     (name: "물줄기: 너무 일찍 뛰면 맞는다", seed: 1, setup: (player_x: 400, boss_x: 700, pattern: "water", wait: 1),
         inputs: [(45, "none"), (30, "jump")], ticks: 150, expect: [HitBy("water")]),
-    (name: "물줄기: 대시로 지나간다", seed: 1, setup: (player_x: 400, boss_x: 700, pattern: "water", wait: 1),
-        inputs: [(84, "none"), (4, "right+dash")], ticks: 150, expect: [Saw("water"), NotHit]),
+    (name: "대시에는 무적이 없다", seed: 1, setup: (player_x: 400, boss_x: 700, pattern: "water", wait: 1),
+        inputs: [(84, "none"), (4, "right+dash")], ticks: 150, expect: [HitBy("water")]),
     (name: "물줄기: 보호막으로 막는다", seed: 1, setup: (player_x: 400, boss_x: 700, pattern: "water", wait: 1),
         inputs: [(70, "none"), (2, "shield")], ticks: 150, expect: [Blocked("water"), NotHit]),
     (name: "화분: 표시된 칸을 비운다", seed: 1, setup: (player_x: 235, boss_x: 900, pattern: "pots", wait: 1),
@@ -28,4 +28,9 @@
         inputs: [], ticks: 280, expect: [Saw("vines"), NotHit]),
     (name: "덩굴: 높은 틈에 바닥이면 맞는다", seed: 1, setup: (player_x: 560, boss_x: 700, pattern: "vines", wait: 1),
         inputs: [], ticks: 222, expect: [HitBy("vines")]),
+    (name: "덩굴: 텔레포트로 벽을 지나친다", seed: 6, setup: (player_x: 560, boss_x: 700, pattern: "vines", wait: 1),
+        inputs: [(177, "none"), (1, "left+teleport")], ticks: 222, expect: [Saw("vines"), NotHit]),
+    // 물줄기 한가운데로 나온다. 무적이 있었다면 물줄기가 그대로 지나갔을 자리다.
+    (name: "텔레포트에는 무적이 없다", seed: 1, setup: (player_x: 400, boss_x: 700, pattern: "water", wait: 1),
+        inputs: [(70, "none"), (1, "right+teleport")], ticks: 76, expect: [HitBy("water")]),
 ]

@@ -18,7 +18,7 @@ pub struct Replay {
     /// 처음 상태의 스냅샷(16진수). 구간 연습처럼 중간에서 시작할 수도 있다.
     pub start: String,
     /// [버튼 비트, 이어진 틱 수]
-    pub inputs: Vec<(u8, u32)>,
+    pub inputs: Vec<(u16, u32)>,
     /// 틱마다 상태 해시의 아래 32비트를 8글자씩 이어 붙인 것
     pub hashes: String,
     pub outcome: Option<Outcome>,

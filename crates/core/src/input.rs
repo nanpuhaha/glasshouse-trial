@@ -12,10 +12,11 @@ pub enum Button {
     Attack,
     Strong,
     Shield,
+    Teleport,
 }
 
 impl Button {
-    pub const ALL: [Button; 8] = [
+    pub const ALL: [Button; 9] = [
         Button::Left,
         Button::Right,
         Button::Down,
@@ -24,6 +25,7 @@ impl Button {
         Button::Attack,
         Button::Strong,
         Button::Shield,
+        Button::Teleport,
     ];
 
     /// 새 입력을 더하면 여기서 컴파일 오류가 난다.
@@ -37,6 +39,7 @@ impl Button {
             Button::Attack => "attack",
             Button::Strong => "strong",
             Button::Shield => "shield",
+            Button::Teleport => "teleport",
         }
     }
 
@@ -44,7 +47,7 @@ impl Button {
         Button::ALL.into_iter().find(|b| b.name() == s)
     }
 
-    const fn bit(self) -> u8 {
+    const fn bit(self) -> u16 {
         1 << self as u8
     }
 }
@@ -52,7 +55,7 @@ impl Button {
 /// 한 틱에 눌려 있는 버튼. 누른 순간은 직전 틱과 비교해 코어가 정한다.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Input(pub u8);
+pub struct Input(pub u16);
 
 impl Input {
     pub const NONE: Input = Input(0);
@@ -102,7 +105,7 @@ mod tests {
 
     #[test]
     fn label_round_trips_for_every_input() {
-        for bits in 0..=u8::MAX {
+        for bits in 0..1 << Button::ALL.len() {
             assert_eq!(Input::parse(&Input(bits).label()), Ok(Input(bits)));
         }
         assert!(Input::parse("fly").is_err());

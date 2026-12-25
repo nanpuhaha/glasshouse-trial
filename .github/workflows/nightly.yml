@@ -1,0 +1,28 @@
+name: nightly
+on:
+  schedule:
+    - cron: "17 18 * * *" # 한국 시각 새벽 3시 17분
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked -p gt-cli
+      - name: 무작위 입력을 길게
+        run: cargo test --release --locked -p gt-harness --test quick any_input
+        env:
+          GT_CASES: "30000"
+      - name: 봇 대전을 많이. ticks_per_sec이 초당 처리량이다
+        run: |
+          ./target/release/gt run --bot random --seeds 1000..6000
+          ./target/release/gt run --bot rule --seeds 1000..6000
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-nightly
+          path: evidence
+          if-no-files-found: ignore
