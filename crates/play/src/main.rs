@@ -15,8 +15,8 @@ use clap::Parser;
 use gt_core::{Button, Event as Hit, Input, TICKS_PER_SEC};
 use gt_harness::{Keymap, Replay, Session, data, keymap, run};
 
-/// 추천 시범. 학습이 끝나면 여기에 AI 기록이 들어간다.
-const SHOWCASE: Option<&str> = None;
+/// 추천 시범. 학습한 AI가 처음 보는 시드에서 이긴 기록이다.
+const SHOWCASE: &str = include_str!("../../../data/showcase.json");
 
 #[derive(Parser, Resource, Clone)]
 #[command(name = "gt-play", about = "온실지기 훈련")]
@@ -337,10 +337,9 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
             }
             return;
         }
-        match SHOWCASE.map(Replay::parse) {
-            Some(Ok(r)) => g.show(r),
-            Some(Err(e)) => g.say(e),
-            None => g.say("추천 시범은 AI를 학습시킨 뒤에 들어가요"),
+        match Replay::parse(SHOWCASE) {
+            Ok(r) => g.show(r),
+            Err(e) => g.say(e),
         }
     }
     if let Some(at) = g.s.watch.as_ref().map(|w| w.at) {

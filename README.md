@@ -55,8 +55,8 @@ cargo run --release
 python -m venv .venv && . .venv/bin/activate
 pip install -r python/requirements.txt
 (cd crates/py && maturin develop --release)
-python python/imitate.py --replays replays --bot 400 --out runs/seed
-python python/train.py --resume runs/seed/seed.zip --warmup 500_000 --steps 20_000_000 --out runs/ppo
+python python/imitate.py --replays replays --bot 200 --coach 50 --out runs/seed
+python python/train.py --resume runs/seed/seed.zip --warmup 800_000 --steps 15_000_000 --lr 1e-4 --out runs/ppo
 python python/evaluate.py runs/ppo/best.zip --out runs/ppo/eval
 ```
 
@@ -66,6 +66,8 @@ python python/evaluate.py runs/ppo/best.zip --out runs/ppo/eval
 
 - 만드는 방식과 명령: [AGENTS.md](AGENTS.md)
 - 결정 기록: [docs/adr](docs/adr)
+- 움직임 수치: [docs/움직임-수치.md](docs/움직임-수치.md)
+- 학습 결과: [docs/학습-결과.md](docs/학습-결과.md)
 - 말뜻: [docs/용어집.md](docs/용어집.md)
 
 ## 라이선스

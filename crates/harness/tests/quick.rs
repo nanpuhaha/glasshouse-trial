@@ -75,6 +75,16 @@ fn golden_replays_match() {
     assert!(n >= 6, "기준 기록이 {n}개뿐");
 }
 
+/// 추천 시범은 지금 규칙에서 그대로 재현되고, AI가 이긴 전투여야 한다.
+#[test]
+fn showcase_is_a_win_by_the_ai() {
+    let r = Replay::load(&root().join("data/showcase.json")).unwrap();
+    assert_eq!(r.by, "ppo");
+    assert_eq!(r.outcome, Some(gt_core::Outcome::Win));
+    let v = r.verify(&content()).unwrap();
+    assert!(v.ok, "처음 달라진 틱 {:?}", v.first_diff);
+}
+
 #[test]
 fn same_seed_same_fight() {
     let c = content();
