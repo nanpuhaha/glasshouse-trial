@@ -1,12 +1,19 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Content, Input, Rect, geom::px, rng::Rng};
+use crate::{
+    Button, Content, Input, Rect,
+    content::{Damage, Effect, Shape, Skill, StatusKind},
+    geom::px,
+    rng::Rng,
+};
 
 /// 전투의 전부. 여기 없는 값은 결과에 영향을 줄 수 없다.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub tick: u32,
+    /// 보스가 쓰는 난수. 등불잡이의 공격에 따라 패턴이 달라지지 않게 데미지 난수와 가른다.
     pub rng: Rng,
+    pub dice: Rng,
     pub player: Player,
     pub boss: BossState,
     pub hazards: Vec<Hazard>,
@@ -22,69 +29,84 @@ pub enum Outcome {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Player {
+    /// 발의 가운데
     pub x: i32,
     pub y: i32,
+    /// 스스로 움직이는 속도
     pub vx: i32,
     pub vy: i32,
+    /// 맞거나 이동기로 얻은 속도. 걷기 상한과 따로 더하고 따로 줄어든다.
+    pub push: i32,
     /// -1 왼쪽, 1 오른쪽
     pub facing: i32,
-    pub hp: i32,
-    pub grounded: bool,
-    pub air_dash: bool,
+    /// 딛고 선 발판
+    pub ground: Option<u8>,
+    /// 마지막에 딛은 발판
+    pub last_ground: Option<u8>,
+    /// 아래 점프로 지나치는 중인 발판
+    pub pass: Option<u8>,
+    pub climb: Option<u8>,
+    pub climb_lock: i32,
+    /// 이번에 떠 있는 동안 공중 점프를 썼는가
+    pub air_used: bool,
     pub coyote: i32,
-    pub drop: i32,
     pub dash: i32,
     pub dash_dir: i32,
-    pub dash_cd: i32,
+    pub hp: i32,
+    pub mp: i32,
+    pub gauge: i32,
+    pub lives: i32,
+    /// 쓰러진 뒤 돌아오기까지
+    pub down: i32,
     pub invuln: i32,
     pub shield: i32,
-    pub shield_cd: i32,
-    pub teleport_cd: i32,
-    /// 방금 순간 이동한 거리. 다음 틱에 0이 된다.
-    pub jumped_by: i32,
-    pub swing: Option<SwingState>,
-    pub attack_cd: i32,
-    pub strong_cd: i32,
-    pub buffers: Buffers,
+    pub buff: i32,
+    pub buff_damage: i32,
+    pub status: [i32; StatusKind::COUNT],
+    pub status_guard: i32,
+    pub mash: i32,
+    pub cast: Option<Cast>,
+    pub cd: Cooldowns,
+    pub skill_cd: Vec<i32>,
+    pub buffers: [i32; Button::COUNT],
     pub prev: Input,
     pub hits_taken: u32,
+    /// 방금 순간 이동한 거리. 다음 틱에 0이 된다
+    pub jumped_by: (i32, i32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SwingKind {
-    Attack,
-    Strong,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Cooldowns {
+    pub down_jump: i32,
+    pub double_jump: i32,
+    pub up_jump: i32,
+    pub teleport: i32,
+    pub dash: i32,
+    pub potion: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SwingState {
-    pub kind: SwingKind,
+pub struct Cast {
+    pub skill: u8,
     /// 시작한 뒤 지난 틱
     pub t: i32,
     pub hit: bool,
 }
 
-/// 조금 일찍 누른 입력이 남은 시간
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Buffers {
-    pub jump: i32,
-    pub dash: i32,
-    pub attack: i32,
-    pub strong: i32,
-    pub shield: i32,
-    pub teleport: i32,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BossState {
+    /// 몸의 왼쪽 끝
     pub x: i32,
     pub hp: i32,
     pub target_x: i32,
     pub mode: BossMode,
+    pub phase: u8,
     pub casts: i32,
     pub last: Option<u8>,
-    /// 시나리오와 구간 연습에서 다음 패턴을 정해 둘 때 쓴다.
-    pub forced: Option<u8>,
+    /// 다음에 반드시 쓸 패턴. 단계가 바뀔 때와 시나리오에서 쓴다.
+    pub queued: Option<u8>,
+    pub bound: i32,
+    pub bind_resist: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,51 +117,66 @@ pub enum BossMode {
     Overheat { left: i32 },
 }
 
-/// 예고가 끝나면 움직이며 맞히는 사각형.
+/// 전조(delay)가 끝나면 active 동안 맞히는 사각형.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hazard {
     pub rect: Rect,
     pub vx: i32,
     pub vy: i32,
+    /// 전조가 나타나기까지. 이동안은 화면에도 없다.
+    pub wait: i32,
     pub delay: i32,
     pub delay_max: i32,
     pub active: i32,
-    pub damage: i32,
     pub pattern: u8,
+    pub attack: u8,
+}
+
+impl Hazard {
+    pub const fn live(&self) -> bool {
+        self.wait == 0 && self.delay == 0
+    }
+    pub const fn seen(&self) -> bool {
+        self.wait == 0
+    }
+    pub fn data<'a>(&self, c: &'a Content) -> &'a crate::content::Attack {
+        &c.boss.patterns[self.pattern as usize].attacks[self.attack as usize]
+    }
+    pub fn shape<'a>(&self, c: &'a Content) -> &'a Shape {
+        &self.data(c).shape
+    }
+}
+
+impl Player {
+    pub const fn has(&self, k: StatusKind) -> bool {
+        self.status[k as usize] > 0
+    }
+    pub const fn grounded(&self) -> bool {
+        self.ground.is_some()
+    }
+    /// 지금 스스로 움직일 수 있는가
+    pub const fn free(&self) -> bool {
+        self.down == 0 && !self.has(StatusKind::Stun) && !self.has(StatusKind::Stone)
+    }
+    pub fn casting<'a>(&self, c: &'a Content) -> Option<(&'a Skill, i32)> {
+        self.cast.map(|k| (&c.job.skills[k.skill as usize], k.t))
+    }
+    /// 이동기나 다른 스킬로 지금 동작을 끊을 수 있는가
+    pub fn can_cancel(&self, c: &Content) -> bool {
+        self.casting(c).is_none_or(|(s, t)| t >= s.cancel_at)
+    }
 }
 
 impl State {
     pub fn new(c: &Content, seed: u64) -> Self {
         let x = px(c.stage.boss_start);
+        let mut dice = Rng::new(seed ^ 0x6C61_6D70_6C69_7465);
+        dice.next_u64();
         State {
             tick: 0,
             rng: Rng::new(seed),
-            player: Player {
-                x: px(c.stage.player_start),
-                y: 0,
-                vx: 0,
-                vy: 0,
-                facing: 1,
-                hp: c.job.hp,
-                grounded: true,
-                air_dash: true,
-                coyote: 0,
-                drop: 0,
-                dash: 0,
-                dash_dir: 1,
-                dash_cd: 0,
-                invuln: 0,
-                shield: 0,
-                shield_cd: 0,
-                teleport_cd: 0,
-                jumped_by: 0,
-                swing: None,
-                attack_cd: 0,
-                strong_cd: 0,
-                buffers: Buffers::default(),
-                prev: Input::NONE,
-                hits_taken: 0,
-            },
+            dice,
+            player: Player::spawn(c),
             boss: BossState {
                 x,
                 hp: c.boss.hp,
@@ -147,9 +184,12 @@ impl State {
                 mode: BossMode::Idle {
                     left: c.boss.opening,
                 },
+                phase: 0,
                 casts: 0,
                 last: None,
-                forced: None,
+                queued: None,
+                bound: 0,
+                bind_resist: 0,
             },
             hazards: Vec::new(),
             outcome: None,
@@ -157,7 +197,7 @@ impl State {
     }
 
     pub fn player_rect(&self, c: &Content) -> Rect {
-        Rect::new(self.player.x, self.player.y, px(c.job.w), px(c.job.h))
+        self.player.rect(c)
     }
 
     pub fn boss_rect(&self, c: &Content) -> Rect {
@@ -166,39 +206,88 @@ impl State {
 
     /// 지금 휘두르는 공격의 판정. 판정이 나오는 틱에만 있다.
     pub fn swing_rect(&self, c: &Content) -> Option<Rect> {
-        let s = self.player.swing?;
-        let d = s.kind.data(c);
-        if s.t < d.startup || s.t >= d.startup + d.active {
+        let (s, t) = self.player.casting(c)?;
+        if t < s.startup || t >= s.startup + s.active {
             return None;
         }
-        let body = self.player_rect(c);
-        let x = if self.player.facing > 0 {
-            body.center_x()
-        } else {
-            body.center_x() - px(d.reach)
-        };
-        Some(Rect::new(x, body.y + px(d.y), px(d.reach), px(d.h)))
+        s.effects.iter().find_map(|e| match e {
+            Effect::Hit { reach, y, h, .. } => {
+                let p = &self.player;
+                let x = if p.facing > 0 { p.x } else { p.x - px(*reach) };
+                Some(Rect::new(x, p.y + px(*y), px(*reach), px(*h)))
+            }
+            _ => None,
+        })
     }
 
-    pub fn phase(&self, c: &Content) -> usize {
+    /// 체력에 맞는 단계
+    pub fn phase_by_hp(&self, c: &Content) -> usize {
         let hp = self.boss.hp as i64 * 1000;
         c.boss
             .phases
             .iter()
-            .rposition(|p| hp <= p.hp_permille as i64 * c.boss.hp as i64)
+            .rposition(|p| hp <= p.hp as i64 * c.boss.hp as i64)
             .unwrap_or(0)
     }
 
-    pub fn overheated(&self) -> bool {
+    pub const fn overheated(&self) -> bool {
         matches!(self.boss.mode, BossMode::Overheat { .. })
     }
 }
 
-impl SwingKind {
-    pub const fn data(self, c: &Content) -> &crate::content::Swing {
+impl Player {
+    pub fn spawn(c: &Content) -> Self {
+        let mut p = Player {
+            x: px(c.stage.player_start),
+            y: 0,
+            vx: 0,
+            vy: 0,
+            push: 0,
+            facing: 1,
+            ground: None,
+            last_ground: None,
+            pass: None,
+            climb: None,
+            climb_lock: 0,
+            air_used: false,
+            coyote: 0,
+            dash: 0,
+            dash_dir: 1,
+            hp: c.spec.hp,
+            mp: c.spec.mp,
+            gauge: 0,
+            lives: c.rules.lives,
+            down: 0,
+            invuln: 0,
+            shield: 0,
+            buff: 0,
+            buff_damage: 0,
+            status: [0; StatusKind::COUNT],
+            status_guard: 0,
+            mash: 0,
+            cast: None,
+            cd: Cooldowns::default(),
+            skill_cd: vec![0; c.job.skills.len()],
+            buffers: [0; Button::COUNT],
+            prev: Input::NONE,
+            hits_taken: 0,
+            jumped_by: (0, 0),
+        };
+        crate::physics::place(c, &mut p);
+        p
+    }
+
+    pub fn rect(&self, c: &Content) -> Rect {
+        Rect::new(self.x - px(c.job.w) / 2, self.y, px(c.job.w), px(c.job.h))
+    }
+}
+
+impl Damage {
+    pub const fn amount(self, max_hp: i32) -> i32 {
         match self {
-            SwingKind::Attack => &c.job.attack,
-            SwingKind::Strong => &c.job.strong,
+            Damage::Fixed(n) => n,
+            Damage::Percent(p) => (max_hp as i64 * p as i64 / 1000) as i32,
+            Damage::Kill => max_hp,
         }
     }
 }

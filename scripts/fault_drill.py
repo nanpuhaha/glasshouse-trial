@@ -10,17 +10,23 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SIM = "crates/core/src/sim.rs"
-STATE = "crates/core/src/state.rs"
+CORE = "crates/core/src/"
+RUN = ["run", "--scenario", "data/scenarios"]
 
 # 이름, 파일, 원래 코드, 버그가 든 코드, 잡아야 하는 검사(None이면 cargo 시험)
 FAULTS = [
-    ("dash-safe", SIM, "if s.player.invuln > 0 {", "if s.player.invuln > 0 || s.player.dash > 0 {",
-     ["run", "--scenario", "data/scenarios"]),
-    ("wall-gap", SIM, "let max_x = px(c.stage.width - j.w);", "let max_x = px(c.stage.width - j.w + 12);",
+    ("dash-safe", CORE + "boss.rs", "if s.player.invuln > 0 || s.player.down > 0 {",
+     "if s.player.invuln > 0 || s.player.down > 0 || s.player.dash > 0 {", RUN),
+    ("push-capped", CORE + "physics.rs", "let dx = p.vx + p.push;",
+     "let dx = (p.vx + p.push).clamp(-walk_limit(c, p), walk_limit(c, p));", RUN),
+    ("cross-switch", CORE + "physics.rs", "let Some(mut i) = p.ground else { return };",
+     "let Some(g) = p.ground else { return };\n    let mut i = below(c, p.x, p.y + px(2), None).map_or(g, |b| b.0);", RUN),
+    ("wall-gap", CORE + "physics.rs", "to.clamp(half, px(c.stage.width) - half);",
+     "to.clamp(half, px(c.stage.width) - half + px(12));",
      ["run", "--bot", "random", "--seeds", "0..60"]),
-    ("short-buffer", SIM, "*t = j.buffer;", "*t = j.buffer - 1;", ["replay", "data/golden"]),
-    ("lost-field", STATE, "    pub drop: i32,", "    #[serde(skip)]\n    pub drop: i32,", None),
+    ("short-buffer", CORE + "skill.rs", "*t = c.job.buffer;", "*t = c.job.buffer - 1;", ["replay", "data/golden"]),
+    ("lost-field", CORE + "state.rs", "    pub last_ground: Option<u8>,",
+     "    #[serde(skip)]\n    pub last_ground: Option<u8>,", None),
 ]
 
 
@@ -70,7 +76,7 @@ def reproduce(proof: Path, work: Path, exe: Path, env):
     r = sh([str(exe), *cmd[2:]], work, env)
     if r.returncode:
         return False, f"{proof.name}: 재현 명령이 실패함 {r.stderr}"
-    s = sh([str(exe), "state", "--replay", str(proof / "replay.json"), "--at", str(report["bad_tick"])], work, env)
+    s = sh([str(exe), "--data", str(proof / "content.json"), "state", "--replay", str(proof / "replay.json"), "--at", str(report["bad_tick"])], work, env)
     same = json.loads(s.stdout) == json.loads((proof / "after.json").read_text(encoding="utf-8"))
     return same, f"{report['bad_tick']}틱에서 재현, {report['reason'][:60]}"
 

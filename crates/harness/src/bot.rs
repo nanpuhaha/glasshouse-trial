@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
-use gt_core::{Button, Content, Input, rng::Rng, state::Hazard};
+use gt_core::{Button, Content, Event, Input, State, content::StatusKind, px, rng::Rng, step};
 
-use crate::sight::{Look, Sight, ahead};
+use crate::sight::{Look, Sight};
 
 /// 화면 정보를 보고 버튼을 고르는 쪽. 상태를 직접 만질 수 없다.
 pub trait Bot {
@@ -30,7 +30,7 @@ impl Bot for RandomBot {
     fn act(&mut self, _: &Content, _: &Sight) -> Input {
         if self.hold == 0 {
             self.hold = 4 + self.rng.below(16);
-            self.now = Input(self.rng.below(512) as u16);
+            self.now = Input(self.rng.below(1 << Button::COUNT) as u16);
         }
         self.hold -= 1;
         self.now
@@ -65,198 +65,336 @@ impl<B: Bot> Bot for Delayed<B> {
     }
 }
 
-/// "예고가 보이면 피하고, 빈틈이면 공격한다"를 손으로 적은 기준 봇.
+/// 보이는 공격을 잠깐 앞까지 그려 보고, 덜 맞고 더 때리는 동작을 고르는 기준 봇.
+/// 숨은 정보는 쓰지 않는다. `Sight::imagine`이 만든 상상 속 전투에서만 시험해 본다.
 pub struct RuleBot {
     /// 보이는 화면이 늦은 만큼 공격을 앞으로 밀어 본다.
     lag: i32,
+    plan: Plan,
+    t: i32,
     last: Input,
+}
+
+/// 몇 틱 동안 이어지는 간단한 동작
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Plan {
+    dir: i32,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Walk,
+    Hit,
+    /// 이만큼 기다렸다 뛴다
+    Jump(i32),
+    Double,
+    UpJump,
+    DownJump,
+    Teleport(i32),
+    Press(Button),
+}
+
+/// 다시 생각하기까지의 틱. 사람도 매 틱 마음을 바꾸지는 못한다.
+const THINK: i32 = 4;
+const AHEAD: i32 = 64;
+
+impl Plan {
+    /// 시작하고 t틱째에 누를 버튼
+    fn input(self, t: i32) -> Input {
+        let mut i = match self.dir {
+            -1 => Input::of(&[Button::Left]),
+            1 => Input::of(&[Button::Right]),
+            _ => Input::NONE,
+        };
+        let on = |from: i32| (from..from + 2).contains(&t);
+        match self.kind {
+            Kind::Walk => {}
+            Kind::Hit => {
+                // 바라보기만 하고 멈춰서 친다.
+                if t >= 1 {
+                    i = Input::NONE;
+                }
+                i = i.with(Button::Attack);
+            }
+            Kind::Jump(at) => {
+                if on(at) {
+                    i = i.with(Button::Jump);
+                }
+            }
+            Kind::Double | Kind::UpJump => {
+                if on(0) || on(9) {
+                    i = i.with(Button::Jump);
+                }
+                if self.kind == Kind::UpJump && t >= 5 {
+                    i = i.with(Button::Up);
+                }
+            }
+            Kind::DownJump => {
+                i = i.with(Button::Down);
+                if on(0) {
+                    i = i.with(Button::Jump);
+                }
+            }
+            Kind::Teleport(v) => {
+                if t < 3 {
+                    match v {
+                        1 => i = Input::of(&[Button::Up]),
+                        -1 => i = Input::of(&[Button::Down]),
+                        _ => {}
+                    }
+                }
+                if on(0) {
+                    i = i.with(Button::Teleport);
+                }
+            }
+            Kind::Press(b) => {
+                if on(0) {
+                    i = i.with(b);
+                }
+            }
+        }
+        i
+    }
 }
 
 impl RuleBot {
     pub const fn new(lag: i32) -> Self {
         RuleBot {
             lag,
+            plan: Plan {
+                dir: 0,
+                kind: Kind::Walk,
+            },
+            t: THINK,
             last: Input::NONE,
         }
     }
 
-    fn think(&self, c: &Content, see: &Sight) -> Input {
-        let px = gt_core::px;
-        let body = see.body;
-        let p = &see.player;
-        let me = body.center_x();
-        let hz: Vec<Hazard> = see
+    /// 전조가 덮은 자리에 있으면 가장 가까운 빈자리
+    fn refuge(c: &Content, s: &State) -> Option<i32> {
+        let p = &s.player;
+        let half = px(c.job.w) / 2 + px(5);
+        let still: Vec<_> = s
             .hazards
             .iter()
-            .map(|h| ahead(h, self.lag))
-            .filter(|h| h.active > 0)
+            .filter(|h| h.vx == 0 && (h.vy < 0 || h.rect.y < p.y + px(c.job.h)))
             .collect();
-        let toward = |x: i32| {
-            if x > me + px(6) {
-                Input::of(&[Button::Right])
-            } else if x < me - px(6) {
-                Input::of(&[Button::Left])
-            } else {
-                Input::NONE
-            }
-        };
-
-        // 앞으로 n틱 안에, 옆으로만 움직이는 공격이 몸에 닿는가
-        let soon = |h: &Hazard, n: i32| {
-            (0..=n).any(|t| {
-                let r = ahead(h, t);
-                r.delay == 0 && r.rect.x < body.right() && r.rect.right() > body.x
-            })
-        };
-
-        let mut out = Input::NONE;
-        let mut moved = false;
-
-        // 떨어지는 것: 겹치는 칸에서 가장 가까운 빈칸으로 나간다.
-        let falling: Vec<_> = hz
-            .iter()
-            .filter(|h| h.vy < 0 && h.rect.top() > body.y)
-            .collect();
-        let covers = |x: i32| {
-            falling.iter().any(|h| {
-                h.rect.x < x + body.w / 2 + px(8) && h.rect.right() > x - body.w / 2 - px(8)
-            })
-        };
-        if covers(me) {
-            let limit = px(c.stage.width) - body.w / 2;
-            let best = (1..120)
-                .flat_map(|k| [me + px(k * 10), me - px(k * 10)])
-                .find(|x| *x >= body.w / 2 && *x <= limit && !covers(*x));
-            if let Some(x) = best {
-                out = toward(x);
-                moved = true;
-                let near = falling
-                    .iter()
-                    .any(|h| h.delay == 0 && h.rect.y < body.top() + px(120));
-                if near && p.dash_cd == 0 {
-                    out = out.with(Button::Dash);
-                }
-            }
-        }
-
-        // 옆에서 오는 것
-        let sides: Vec<_> = hz.iter().filter(|h| h.vx != 0).collect();
-        let full: Vec<_> = sides
-            .iter()
-            .filter(|h| h.rect.top() >= px(c.stage.ceiling))
-            .collect();
-        if let Some(w) = full
-            .iter()
-            .find(|h| h.vx.signum() * (me - h.rect.center_x()) > -px(30))
-        {
-            // 천장까지 닿는 조각이 있으면 벽이고, 그 아랫면이 틈의 윗쪽이다.
-            let base = sides
+        let bad = |x: i32| {
+            still
                 .iter()
-                .filter(|h| h.rect.x == w.rect.x && h.rect.y == 0 && h.rect.top() < w.rect.y)
-                .map(|h| h.rect.top())
-                .max()
-                .unwrap_or(0);
-            if base >= px(c.stage.platforms.first().map_or(0, |f| f.y)) {
-                // 높은 틈은 발판 위에서 넘긴다.
-                let f = c
-                    .stage
-                    .platforms
-                    .iter()
-                    .min_by_key(|f| (px(f.x + f.w / 2) - me).abs());
-                if let Some(f) = f
-                    && body.y < px(f.y)
-                {
-                    out = toward(px(f.x + f.w / 2));
-                    moved = true;
-                    if (px(f.x + f.w / 2) - me).abs() < px(f.w / 2 + 20) && p.grounded {
-                        out = out.with(Button::Jump);
+                .any(|h| h.rect.x < x + half && h.rect.right() > x - half)
+        };
+        if !bad(p.x) {
+            return None;
+        }
+        let wide = px(c.stage.width) - half;
+        (1..150)
+            .flat_map(|k| [p.x + px(k * 8), p.x - px(k * 8)])
+            .find(|x| (half..=wide).contains(x) && !bad(*x))
+    }
+
+    fn score(c: &Content, from: &State, plan: Plan, goal: Option<i32>, until: i32) -> i64 {
+        let mut s = from.clone();
+        let mut score = 0i64;
+        let mut after = Plan {
+            dir: 0,
+            kind: Kind::Walk,
+        };
+        for t in 0..until {
+            // 짧은 동작이 끝난 뒤에는 피할 곳으로 걷는다고 본다.
+            if t == 24
+                && let Some(g) = goal
+            {
+                after.dir = (g - s.player.x).signum();
+            }
+            let i = if t < 24 || after.dir == 0 {
+                plan.input(t)
+            } else {
+                after.input(t)
+            };
+            for e in step(c, &mut s, i) {
+                score += match e {
+                    // 늦게 맞을수록 고칠 기회가 있으니 조금 덜 무겁게 본다.
+                    Event::PlayerHit { damage, .. } => -(damage as i64) * (160 - t as i64) / 100,
+                    Event::Down { .. } => -4000,
+                    Event::Status { .. } => -250,
+                    Event::ShieldBlock { .. } => -40,
+                    Event::BossHit { damage, .. } => {
+                        damage as i64 * 1000 / c.boss.hp as i64 * 34 / 10
                     }
-                }
-            } else if base > 0 && p.grounded && soon(w, 9) {
-                out = out.with(Button::Jump);
-            } else if base == 0 && p.y > 0 && p.grounded {
-                out = Input::of(&[Button::Down, Button::Jump]);
-                moved = true;
-            }
-            let blocked = body.y < base || body.top() > w.rect.y;
-            // 틈에 몸을 맞추지 못했으면 벽 쪽으로 순간 이동해 지나치고, 그것도 안 되면 막는다.
-            if blocked && p.teleport_cd == 0 && soon(w, 10) {
-                let d = if w.vx > 0 {
-                    Button::Left
-                } else {
-                    Button::Right
+                    _ => 0,
                 };
-                out = Input::of(&[d, Button::Teleport]);
-                moved = true;
-            } else if blocked && p.shield_cd == 0 && soon(w, 3) {
-                out = out.with(Button::Shield);
             }
-        } else if full.is_empty() {
-            for h in &sides {
-                // 물줄기가 나오기 직전에는 보스 발밑을 피한다.
-                if h.delay > 0
-                    && h.rect.x < body.right() + px(60)
-                    && h.rect.right() > body.x - px(60)
-                    && !moved
-                {
-                    out = if me < h.rect.center_x() {
-                        toward(0)
-                    } else {
-                        toward(px(c.stage.width))
-                    };
-                    moved = true;
-                }
-                if body.y < h.rect.top() && soon(h, 8) && p.grounded {
-                    out = out.with(Button::Jump);
-                }
+            if s.outcome.is_some() {
+                break;
+            }
+        }
+        let p = &s.player;
+        if let Some(g) = goal {
+            score -= ((g - p.x).abs() / px(1)) as i64 * 2;
+        } else {
+            let far = (s.boss_rect(c).center_x() - p.x).abs() / px(1);
+            score -= ((far - 120).max(0) + (60 - far).max(0)) as i64 / 4;
+        }
+        // 쓸데없이 아껴 둔 기술을 쓰지 않게 한다.
+        score
+            - match plan.kind {
+                Kind::Walk | Kind::Hit => 0,
+                Kind::Jump(_) | Kind::Double | Kind::DownJump => 6,
+                Kind::UpJump | Kind::Teleport(_) => 25,
+                Kind::Press(_) => 90,
+            }
+    }
+
+    fn think(&self, c: &Content, see: &Sight) -> Plan {
+        let p = &see.player;
+        let s = see.imagine(c, self.lag);
+        let boss = see.boss.center_x();
+        let to_boss = (boss - p.x).signum();
+        let far = (boss - p.x).abs();
+        let press = |b| Plan {
+            dir: 0,
+            kind: Kind::Press(b),
+        };
+        let skill = |b: Button| {
+            c.job
+                .skills
+                .iter()
+                .position(|k| k.button == b)
+                .is_some_and(|i| {
+                    let k = &c.job.skills[i];
+                    p.skill_cd[i] == 0 && p.mp >= k.mp && p.gauge >= k.gauge
+                })
+        };
+        if p.has(StatusKind::Stone) {
+            let dir = if p.mash == 1 { -1 } else { 1 };
+            return Plan {
+                dir,
+                kind: Kind::Walk,
+            };
+        }
+        if p.cd.potion == 0 && p.hp * 1000 < c.spec.hp * 480 {
+            return press(Button::Potion);
+        }
+        let danger = !s.hazards.is_empty();
+        let reach = px(130) + see.boss.w / 2;
+        let ready = far < reach && p.facing == to_boss && !p.has(StatusKind::Seal);
+        if ready && !danger {
+            let window =
+                matches!(see.look, Look::Overheat { left } if left > 150) || see.bound > 90;
+            if skill(Button::Burst) && skill(Button::Bind) && p.buff == 0 && skill(Button::Buff) {
+                return press(Button::Buff);
+            }
+            if skill(Button::Burst) && p.buff > 60 && skill(Button::Bind) {
+                return press(Button::Bind);
+            }
+            if skill(Button::Burst) && (window || p.buff > 0 || !skill(Button::Buff)) {
+                return press(Button::Burst);
+            }
+            if window && p.buff == 0 && skill(Button::Buff) {
+                return press(Button::Buff);
             }
         }
 
-        // 빈틈: 닿는 거리로 가서 때린다.
-        let reach = px(c.job.attack.reach) + see.boss.w / 2 - px(16);
-        let far = (see.boss.center_x() - me).abs();
-        let facing_boss = p.facing == (see.boss.center_x() - me).signum();
-        if !moved {
-            if far > reach {
-                out = Input(out.0 | toward(see.boss.center_x()).0);
-            } else if !facing_boss {
-                out = out.with(if see.boss.center_x() > me {
-                    Button::Right
-                } else {
-                    Button::Left
+        let goal = Self::refuge(c, &s);
+        // 빈틈에는 가서 때린다.
+        let calm = Plan {
+            dir: to_boss,
+            kind: if far < reach { Kind::Hit } else { Kind::Walk },
+        };
+        if !danger {
+            if far >= reach && far > px(330) && p.grounded() && p.cd.double_jump == 0 {
+                return Plan {
+                    dir: to_boss,
+                    kind: Kind::Double,
+                };
+            }
+            if ready && skill(Button::Strong) {
+                return press(Button::Strong);
+            }
+            return calm;
+        }
+
+        let mut plans = vec![calm, press(Button::Strong)];
+        for dir in [0, -1, 1] {
+            plans.push(Plan {
+                dir,
+                kind: Kind::Walk,
+            });
+            for at in [0, 8, 16, 24] {
+                plans.push(Plan {
+                    dir,
+                    kind: Kind::Jump(at),
+                });
+            }
+            plans.push(Plan {
+                dir,
+                kind: Kind::UpJump,
+            });
+            if dir != 0 {
+                plans.push(Plan {
+                    dir,
+                    kind: Kind::Double,
+                });
+                plans.push(Plan {
+                    dir,
+                    kind: Kind::Teleport(0),
                 });
             }
         }
-        if far <= reach && facing_boss {
-            let safe = matches!(see.look, Look::Overheat { left } if left > self.lag + c.job.strong.startup)
-                || hz.is_empty();
-            if safe && p.strong_cd == 0 && p.swing.is_none() {
-                out = out.with(Button::Strong);
-            } else {
-                out = out.with(Button::Attack);
-            }
-        }
-        out
+        plans.push(Plan {
+            dir: 0,
+            kind: Kind::Teleport(1),
+        });
+        plans.push(Plan {
+            dir: 0,
+            kind: Kind::Teleport(-1),
+        });
+        plans.push(Plan {
+            dir: 0,
+            kind: Kind::DownJump,
+        });
+        plans.push(press(Button::Shield));
+        plans.push(press(Button::Phase));
+        // 하던 동작을 이어 가는 것도 후보다.
+        let soon = s.hazards.iter().map(|h| h.delay).min().unwrap_or(0);
+        let until = AHEAD.max((soon + 30).min(110));
+        let best = |a: &(i64, Plan), b: &(i64, Plan)| a.0.cmp(&b.0);
+        // 점수가 같으면 앞에 적은 것을 고른다.
+        plans
+            .into_iter()
+            .rev()
+            .map(|q| (Self::score(c, &s, q, goal, until), q))
+            .max_by(best)
+            .map_or(calm, |x| x.1)
     }
 }
 
 impl Bot for RuleBot {
     fn act(&mut self, c: &Content, see: &Sight) -> Input {
-        let mut out = self.think(c, see);
-        // 누르는 순간이 필요한 버튼은 한 틱 떼었다가 다시 누른다. 점프는 높이 뛰려고 계속 누른다.
-        for b in [
-            Button::Dash,
-            Button::Attack,
-            Button::Strong,
-            Button::Shield,
-            Button::Teleport,
-        ] {
-            if self.last.has(b) && out.has(b) {
-                out = Input(out.0 & !Input::of(&[b]).0);
-            }
+        // 뛰어오르는 동작은 두 번째 점프까지 마친 뒤에 다시 생각한다.
+        let hold = match self.plan.kind {
+            Kind::Double | Kind::UpJump => 12,
+            _ => THINK,
+        };
+        if self.t >= hold {
+            self.plan = self.think(c, see);
+            self.t = 0;
         }
-        if self.last.has(Button::Jump) && see.player.vy > 0 {
-            out = out.with(Button::Jump);
+        let mut out = self.plan.input(self.t);
+        self.t += 1;
+        // 누르는 순간이 필요한 버튼을 이어 누르고 있으면 한 틱 뗀다.
+        if self.t == 1 {
+            for b in Button::ALL {
+                let held = matches!(
+                    b,
+                    Button::Left | Button::Right | Button::Up | Button::Down | Button::Attack
+                );
+                if !held && self.last.has(b) && out.has(b) {
+                    out = out.without(b);
+                }
+            }
         }
         self.last = out;
         out

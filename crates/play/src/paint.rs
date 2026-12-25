@@ -137,20 +137,27 @@ pub fn paint(
         (g.clock * f64::from(gt_core::TICKS_PER_SEC)).min(1.0) as f32
     };
     let o = Options {
+        ui: !g.help && g.setting.is_none(),
         boxes: g.boxes,
         boss_flash: g.boss_flash,
         player_flash: g.player_flash,
-        keys: [
-            Button::Attack,
-            Button::Strong,
-            Button::Dash,
-            Button::Teleport,
-            Button::Shield,
-        ]
-        .map(|b| g.keys.label(b).to_string()),
+        keys: Button::ALL.map(|b| g.keys.label(b).to_string()),
         ..default()
     };
     let mut scene = gt_view::draw(&g.s.content, &g.s.prev, &g.s.cur, alpha, &o);
+    if let Some(gh) = g.s.ghost.as_ref().filter(|x| !x.done()) {
+        gt_view::ghost(&mut scene, &g.s.content, &gh.prev, &gh.cur, alpha);
+    }
+    for p in &g.pops {
+        let up = p.age * 46.0;
+        let (size, col) = if p.big {
+            (24.0, gt_view::Color::hex(0xff_c4_5e))
+        } else {
+            (18.0, gt_view::Color::hex(0xff_ff_ff))
+        };
+        let fade = (1.6 - p.age * 2.0).clamp(0.0, 1.0);
+        scene.text(p.x, p.y - up, size, Align::Center, col.a(fade), &p.text);
+    }
     let look = overlay::Look {
         speed: SPEEDS[g.speed],
         paused: g.paused,

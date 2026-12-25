@@ -66,6 +66,16 @@ struct Game {
     keys: Keymap,
     keys_file: PathBuf,
     setting: Option<(usize, bool)>,
+    pops: Vec<Pop>,
+}
+
+/// 맞은 자리에 떠오르는 피해량
+struct Pop {
+    x: f32,
+    y: f32,
+    age: f32,
+    big: bool,
+    text: String,
 }
 
 const SPEEDS: [f32; 5] = [0.25, 0.5, 0.75, 1.0, 1.5];
@@ -132,6 +142,7 @@ fn main() -> Result<(), String> {
         keys,
         keys_file: file,
         setting: None,
+        pops: Vec::new(),
         help: args.replay.is_none() && args.shot.is_none(),
         paused: args.shot.is_some(),
         s,
@@ -185,6 +196,18 @@ impl Game {
     fn say(&mut self, t: impl Into<String>) {
         self.note = t.into();
         self.note_left = 2.0;
+    }
+
+    fn pop(&mut self, x: i32, y: i32, text: String, big: bool) {
+        // 겹치지 않게 좌우로 조금씩 흩는다.
+        let shift = (self.s.cur.tick % 5) as f32 * 14.0 - 28.0;
+        self.pops.push(Pop {
+            x: gt_view::sx(gt_view::to_px(x)) + shift,
+            y: gt_view::sy(gt_view::to_px(y)) - 10.0,
+            age: 0.0,
+            big,
+            text,
+        });
     }
 
     /// 3초 넘게 한 전투를 기록으로 남긴다.
@@ -305,6 +328,15 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
         }
     }
     if hit(KeyCode::KeyT) {
+        if g.s.watch.is_some() {
+            g.saved = false;
+            g.paused = false;
+            match g.s.chase() {
+                Ok(()) => g.say("푸른 그림자가 시범이에요. 함께 움직여 보세요"),
+                Err(e) => g.say(e),
+            }
+            return;
+        }
         match SHOWCASE.map(Replay::parse) {
             Some(Ok(r)) => g.show(r),
             Some(Err(e)) => g.say(e),
@@ -399,6 +431,10 @@ fn advance(
     g.boss_flash = (g.boss_flash - dt * 9.0).max(0.0);
     g.player_flash = (g.player_flash - dt * 4.0).max(0.0);
     g.note_left -= dt;
+    g.pops.retain_mut(|p| {
+        p.age += dt;
+        p.age < 0.8
+    });
     if g.note_left <= 0.0 {
         g.note.clear();
     }
@@ -425,13 +461,21 @@ fn advance(
         g.tapped = Input::NONE;
         for e in g.s.tick(input) {
             match e {
-                Hit::BossHit { .. } => g.boss_flash = 1.0,
-                Hit::PlayerHit { .. } => g.player_flash = 1.0,
+                Hit::BossHit { damage, crits } => {
+                    g.boss_flash = 1.0;
+                    let r = g.s.cur.boss_rect(&g.s.content);
+                    g.pop(r.center_x(), r.top(), format!("{damage}"), crits > 1);
+                }
+                Hit::PlayerHit { damage, .. } => {
+                    g.player_flash = 1.0;
+                    let r = g.s.cur.player_rect(&g.s.content);
+                    g.pop(r.center_x(), r.top(), format!("-{damage}"), false);
+                }
                 Hit::End { .. } => g.keep(),
                 _ => {}
             }
             if !g.mute
-                && let Some(h) = bank.of(&e)
+                && let Some(h) = bank.of(&g.s.content, &e)
             {
                 commands.spawn((AudioPlayer::new(h.clone()), PlaybackSettings::DESPAWN));
             }

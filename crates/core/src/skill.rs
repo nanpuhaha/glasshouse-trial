@@ -1,0 +1,354 @@
+//! 등불잡이의 동작: 이동기, 스킬, 자원, 상태이상.
+use crate::{
+    Button, Content, Event, Input, State,
+    content::{Effect, StatusKind},
+    damage,
+    geom::vel,
+    physics,
+    state::{Cast, Player},
+};
+
+fn down(t: &mut i32) {
+    *t = (*t - 1).max(0);
+}
+
+/// 시간이 흐르는 값들을 한 틱 줄인다.
+fn timers(c: &Content, tick: u32, p: &mut Player) {
+    let had = [StatusKind::Stun, StatusKind::Stone].map(|k| p.has(k));
+    for t in [
+        &mut p.invuln,
+        &mut p.shield,
+        &mut p.buff,
+        &mut p.status_guard,
+        &mut p.climb_lock,
+        &mut p.coyote,
+        &mut p.dash,
+        &mut p.cd.down_jump,
+        &mut p.cd.double_jump,
+        &mut p.cd.up_jump,
+        &mut p.cd.teleport,
+        &mut p.cd.dash,
+        &mut p.cd.potion,
+    ]
+    .into_iter()
+    .chain(&mut p.status)
+    .chain(&mut p.skill_cd)
+    .chain(&mut p.buffers)
+    {
+        down(t);
+    }
+    if p.buff == 0 {
+        p.buff_damage = 0;
+    }
+    if had.into_iter().any(|x| x) && !p.has(StatusKind::Stun) && !p.has(StatusKind::Stone) {
+        p.status_guard = c.rules.status_guard;
+    }
+    if tick.is_multiple_of(c.spec.mp_regen as u32) {
+        p.mp = (p.mp + 1).min(c.spec.mp);
+    }
+    if p.grounded() {
+        p.coyote = c.job.coyote;
+        p.air_used = false;
+    }
+}
+
+/// 상태이상을 반영한 입력
+fn bend(c: &Content, p: &mut Player, raw: Input) -> Input {
+    if p.has(StatusKind::Stone) {
+        // 좌우를 번갈아 눌러야 줄어든다.
+        let dir = raw.dir();
+        if dir != 0 && dir != p.mash {
+            p.mash = dir;
+            let t = &mut p.status[StatusKind::Stone as usize];
+            *t = (*t - c.rules.stone_mash).max(1);
+        }
+    }
+    if !p.free() {
+        return Input::NONE;
+    }
+    if p.has(StatusKind::Reverse) {
+        raw.mirrored()
+    } else {
+        raw
+    }
+}
+
+/// 이번 틱의 동작을 정하고 움직인다.
+pub fn act(c: &Content, s: &mut State, raw: Input, ev: &mut Vec<Event>) {
+    let tick = s.tick;
+    let p = &mut s.player;
+    p.jumped_by = (0, 0);
+    if p.down > 0 {
+        p.down -= 1;
+        if p.down == 0 {
+            let lives = p.lives;
+            let (hits, potion, cds) = (p.hits_taken, p.cd.potion, p.skill_cd.clone());
+            *p = Player::spawn(c);
+            p.lives = lives;
+            p.hits_taken = hits;
+            p.cd.potion = potion;
+            p.skill_cd = cds;
+            p.invuln = c.rules.respawn_invuln;
+            ev.push(Event::Respawn);
+        }
+        return;
+    }
+    timers(c, tick, p);
+    let input = bend(c, p, raw);
+    let pressed = |b: Button| input.has(b) && !p.prev.has(b);
+    let fresh: [bool; Button::COUNT] = std::array::from_fn(|i| pressed(Button::ALL[i]));
+    for (t, f) in p.buffers.iter_mut().zip(fresh) {
+        if f {
+            *t = c.job.buffer;
+        }
+    }
+
+    if let Some(k) = &mut p.cast {
+        k.t += 1;
+        if k.t >= c.job.skills[k.skill as usize].total() {
+            p.cast = None;
+        }
+    }
+
+    if p.free() {
+        potion(c, p, ev);
+        moves(c, p, input, ev);
+        skills(c, p, input, ev);
+    }
+    trigger(c, s, ev);
+    physics::advance(c, &mut s.player, input);
+}
+
+fn wants(p: &Player, b: Button) -> bool {
+    p.buffers[b as usize] > 0
+}
+
+fn potion(c: &Content, p: &mut Player, ev: &mut Vec<Event>) {
+    if !wants(p, Button::Potion) || p.cd.potion > 0 || (p.hp == c.spec.hp && p.mp == c.spec.mp) {
+        return;
+    }
+    p.buffers[Button::Potion as usize] = 0;
+    p.hp = (p.hp + c.spec.hp * c.rules.potion.hp / 1000).min(c.spec.hp);
+    p.mp = (p.mp + c.spec.mp * c.rules.potion.mp / 1000).min(c.spec.mp);
+    p.cd.potion = c.rules.potion.cooldown;
+    ev.push(Event::Potion);
+}
+
+fn moves(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
+    if p.dash > 0 || !p.can_cancel(c) {
+        return;
+    }
+    let m = &c.job.moves;
+
+    if wants(p, Button::Jump) {
+        if p.climb.is_some() {
+            if physics::leap_off(c, p, input) {
+                p.buffers[Button::Jump as usize] = 0;
+                ev.push(Event::Jump);
+            }
+        } else if input.has(Button::Down) {
+            // 내려갈 수 없으면 그냥 버린다. 남겨 두면 아래를 떼는 순간 위로 뛴다.
+            p.buffers[Button::Jump as usize] = 0;
+            if let Some(d) = m.down_jump
+                && p.grounded()
+                && p.cd.down_jump == 0
+                && physics::down_jump(c, p, d.hop, d.reach)
+            {
+                p.cd.down_jump = d.cooldown;
+                p.coyote = 0;
+                p.cast = None;
+                ev.push(Event::Jump);
+            }
+        } else if p.grounded() || p.coyote > 0 {
+            p.buffers[Button::Jump as usize] = 0;
+            p.vy = physics::jump_speed(c);
+            p.ground = None;
+            p.coyote = 0;
+            p.cast = None;
+            ev.push(Event::Jump);
+        } else if !p.air_used {
+            air_jump(c, p, input, ev);
+        }
+    }
+
+    if let Some(d) = m.dash
+        && wants(p, Button::Dash)
+        && p.cd.dash == 0
+        && p.climb.is_none()
+    {
+        p.buffers[Button::Dash as usize] = 0;
+        p.dash = d.ticks;
+        p.cd.dash = d.cooldown;
+        if input.dir() != 0 {
+            p.facing = input.dir();
+        }
+        p.dash_dir = p.facing;
+        p.cast = None;
+        ev.push(Event::Dash);
+    }
+
+    if let Some(t) = m.teleport
+        && wants(p, Button::Teleport)
+        && p.cd.teleport == 0
+        && p.climb.is_none()
+    {
+        p.buffers[Button::Teleport as usize] = 0;
+        if physics::teleport(c, p, input, t.side, t.vertical) {
+            p.cd.teleport = t.cooldown;
+            p.dash = 0;
+            p.cast = None;
+            ev.push(Event::Teleport);
+        }
+    }
+}
+
+/// 공중에서 한 번. 위를 누르고 있으면 윗점프, 아니면 앞으로 더블 점프.
+fn air_jump(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
+    let up = input.has(Button::Up);
+    let (kind, cd) = if up {
+        (c.job.moves.up_jump, &mut p.cd.up_jump)
+    } else {
+        (c.job.moves.double_jump, &mut p.cd.double_jump)
+    };
+    let Some(j) = kind else { return };
+    if *cd > 0 {
+        return;
+    }
+    *cd = j.cooldown;
+    p.buffers[Button::Jump as usize] = 0;
+    p.air_used = true;
+    if input.dir() != 0 {
+        p.facing = input.dir();
+    }
+    p.push = p.facing * vel(j.forward);
+    p.vy = vel(j.up);
+    p.pass = None;
+    p.cast = None;
+    ev.push(if up { Event::UpJump } else { Event::DoubleJump });
+}
+
+fn skills(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
+    let idle = p.dash == 0 && p.climb.is_none();
+    if idle && p.cast.is_none() && input.dir() != 0 {
+        p.facing = input.dir();
+    }
+    if p.has(StatusKind::Seal) {
+        return;
+    }
+    for (i, k) in c.job.skills.iter().enumerate() {
+        let asked = wants(p, k.button) || (k.repeat && input.has(k.button));
+        if !asked || p.skill_cd[i] > 0 || p.mp < k.mp || p.gauge < k.gauge {
+            continue;
+        }
+        if !k.instant && (!idle || !p.can_cancel(c)) {
+            continue;
+        }
+        p.buffers[k.button as usize] = 0;
+        p.mp -= k.mp;
+        p.gauge -= k.gauge;
+        p.skill_cd[i] = (k.cooldown as i64 * (1000 - c.spec.cooldown_cut) as i64 / 1000) as i32;
+        ev.push(Event::Skill { skill: i as u8 });
+        if k.instant {
+            for e in &k.effects {
+                apply(c, p, e);
+            }
+        } else {
+            if input.dir() != 0 {
+                p.facing = input.dir();
+            }
+            p.cast = Some(Cast {
+                skill: i as u8,
+                t: 0,
+                hit: false,
+            });
+        }
+    }
+}
+
+/// 보호막, 무적, 버프처럼 자신에게 거는 효과
+fn apply(c: &Content, p: &mut Player, e: &Effect) {
+    match e {
+        Effect::Shield { ticks } => p.shield = *ticks,
+        Effect::Invuln { ticks } => p.invuln = p.invuln.max(*ticks),
+        Effect::Buff { ticks, damage } => {
+            p.buff = (*ticks as i64 * (1000 + c.spec.buff_time) as i64 / 1000) as i32;
+            p.buff_damage = *damage;
+        }
+        Effect::Hit { .. } | Effect::Bind { .. } => {}
+    }
+}
+
+/// 선딜이 끝난 틱에 효과를 내고, 판정이 있는 동안 보스에 닿는지 본다.
+fn trigger(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
+    let Some(k) = s.player.cast else { return };
+    let skill = &c.job.skills[k.skill as usize];
+    if k.t == skill.startup {
+        for e in &skill.effects {
+            apply(c, &mut s.player, e);
+            if let Effect::Bind { ticks, resist } = e {
+                let ok = s.boss.bind_resist == 0;
+                if ok {
+                    s.boss.bound = *ticks;
+                    s.boss.bind_resist = *resist;
+                }
+                ev.push(Event::Bind { ok });
+            }
+        }
+    }
+    let Some(area) = s.swing_rect(c) else { return };
+    if k.hit || !area.overlaps(&s.boss_rect(c)) {
+        return;
+    }
+    let hot = s.overheated();
+    for e in &skill.effects {
+        let Effect::Hit {
+            permille, lines, ..
+        } = e
+        else {
+            continue;
+        };
+        let (mut sum, mut crits) = (0i64, 0u8);
+        for _ in 0..*lines {
+            let (mut d, crit) = damage::roll(
+                &c.spec,
+                *permille,
+                s.player.buff_damage,
+                c.boss.defense,
+                &mut s.dice,
+            );
+            if hot {
+                d = d * c.boss.overheat.damage as i64 / 1000;
+            }
+            sum += d;
+            crits += crit as u8;
+        }
+        let damage = sum.min(s.boss.hp as i64) as i32;
+        s.boss.hp -= damage;
+        ev.push(Event::BossHit {
+            damage: sum.min(i32::MAX as i64) as i32,
+            crits,
+        });
+    }
+    let p = &mut s.player;
+    p.gauge = (p.gauge + skill.gauge_gain).min(c.job.gauge_max);
+    if let Some(k) = &mut p.cast {
+        k.hit = true;
+    }
+}
+
+/// 상태이상을 건다. 같은 것은 더 긴 시간만 남고, 움직임을 막는 것은 잇달아 걸리지 않는다.
+pub fn afflict(p: &mut Player, kind: StatusKind, ticks: i32) -> bool {
+    let holds = matches!(kind, StatusKind::Stun | StatusKind::Stone);
+    if holds && (p.status_guard > 0 || p.has(StatusKind::Stun) || p.has(StatusKind::Stone)) {
+        return false;
+    }
+    let t = &mut p.status[kind as usize];
+    *t = (*t).max(ticks);
+    if holds {
+        p.mash = 0;
+        p.cast = None;
+        p.dash = 0;
+        p.climb = None;
+    }
+    true
+}

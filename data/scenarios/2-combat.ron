@@ -1,17 +1,73 @@
+// 스킬, 자원, 선후딜, 바인드, 상태이상. 피해량은 난수가 섞이므로 범위로 적는다.
 [
-    (name: "휘두르기가 닿는다", seed: 1, setup: (player_x: 650, boss_x: 760, wait: 100000),
-        inputs: [(1, "attack")], ticks: 20, expect: [BossDamage(10)]),
-    (name: "멀면 닿지 않는다", seed: 1, setup: (player_x: 560, boss_x: 760, wait: 100000),
-        inputs: [(1, "attack")], ticks: 20, expect: [BossDamage(0)]),
-    (name: "등지고 치면 닿지 않는다", seed: 1, setup: (player_x: 640, boss_x: 760, wait: 100000),
-        inputs: [(1, "left+attack")], ticks: 20, expect: [BossDamage(0)]),
-    (name: "한 번 휘둘러 한 번만 맞힌다", seed: 1, setup: (player_x: 650, boss_x: 760, wait: 100000),
-        inputs: [(60, "attack")], ticks: 60, expect: [BossDamage(10)]),
-    (name: "강한 공격과 재사용 대기", seed: 1, setup: (player_x: 650, boss_x: 760, wait: 100000),
-        inputs: [(1, "strong"), (60, "none"), (1, "strong")], ticks: 120, expect: [BossDamage(50)]),
-    (name: "대시로 공격을 끊는다", seed: 1, setup: (player_x: 650, boss_x: 760, wait: 100000),
-        inputs: [(5, "strong"), (5, "left+dash")], ticks: 60, expect: [BossDamage(0)]),
-    (name: "마지막 한 방으로 이긴다", seed: 1, setup: (player_x: 650, boss_x: 760, boss_hp: 10, wait: 100000),
-        inputs: [(1, "attack")], ticks: 20, expect: [BossDamage(10), Ends(Win)]),
-    (name: "가만히 있으면 진다", seed: 1, inputs: [], ticks: 9000, expect: [Ends(Dead), Overheated]),
+    // 기본 공격
+    (name: "기본 공격 한 번", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(2, "attack")], ticks: 30, expect: [BossDamage(100, 420), Gauge(4, 4)]),
+    (name: "누르고 있으면 이어서 공격한다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(63, "attack")], ticks: 80, expect: [Gauge(16, 24)]),
+    (name: "닿지 않으면 피해도 불씨도 없다", seed: 1, setup: (player_x: 400, boss_x: 700, wait: 100000),
+        inputs: [(2, "attack")], ticks: 30, expect: [BossDamage(0, 0), Gauge(0, 0)]),
+    (name: "등을 돌리면 맞지 않는다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(2, "left+attack")], ticks: 30, expect: [BossDamage(0, 0)]),
+    (name: "과열이면 피해가 커진다", seed: 1, setup: (player_x: 620, boss_x: 700, overheat: Some(200)),
+        inputs: [(2, "attack")], ticks: 30, expect: [BossDamage(180, 680)]),
+
+    // 선딜, 후딜, 캔슬
+    (name: "선딜 동안에는 아직 맞지 않는다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(2, "strong")], ticks: 15, expect: [BossDamage(0, 0), Mp(276, 279)]),
+    (name: "선딜이 끝나면 맞는다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(2, "strong")], ticks: 18, expect: [BossDamage(300, 1400), Gauge(12, 12)]),
+    (name: "선딜은 점프로 끊을 수 없다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(2, "strong"), (4, "none"), (2, "jump")], ticks: 34, expect: [BossDamage(300, 1400), PeakY(0, 0)]),
+    (name: "후딜은 점프로 끊는다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(2, "strong"), (23, "none"), (2, "jump")], ticks: 34, expect: [BossDamage(300, 1400), InAir]),
+    (name: "강공격에는 쿨타임이 있다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(2, "strong"), (60, "none"), (2, "strong")], ticks: 100, expect: [Gauge(12, 12)]),
+    (name: "강공격은 쿨타임이 끝나면 다시 나간다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
+        inputs: [(2, "strong"), (243, "none"), (2, "strong")], ticks: 280, expect: [Gauge(24, 24)]),
+
+    // 자원과 극딜
+    (name: "불씨가 모자라면 큰불이 나가지 않는다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000, gauge: Some(99)),
+        inputs: [(2, "burst")], ticks: 60, expect: [BossDamage(0, 0), Gauge(99, 99)]),
+    (name: "불씨가 차면 큰불이 나간다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000, gauge: Some(100)),
+        inputs: [(2, "burst")], ticks: 60, expect: [BossDamage(3000, 5500), Gauge(0, 0)]),
+    (name: "심지를 돋우고 큰불을 쓰면 더 세다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000, gauge: Some(100)),
+        inputs: [(2, "buff"), (20, "none"), (2, "burst")], ticks: 80, expect: [BossDamage(5000, 7500), Gauge(0, 0)]),
+
+    // 바인드
+    (name: "그림자 못은 보스를 멈춘다", seed: 1, setup: (player_x: 300, boss_x: 700, pattern: Some("water"), wait: 60),
+        inputs: [(2, "bind")], ticks: 280, expect: [Bound(true), NotHit]),
+    (name: "묶임이 풀리면 하던 일을 이어 한다", seed: 1, setup: (player_x: 300, boss_x: 700, pattern: Some("water"), wait: 60),
+        inputs: [(2, "bind")], ticks: 500, expect: [Bound(true), HitBy("water")]),
+
+    // 자신을 지키기
+    (name: "등갓은 한 번 막는다", seed: 1, setup: (player_x: 420, boss_x: 700, pattern: Some("water"), wait: 1),
+        inputs: [(66, "none"), (2, "shield")], ticks: 150, expect: [Saw("water"), Blocked("water"), NotHit, Mp(285, 300)]),
+    (name: "깜박임 동안에는 맞지 않는다", seed: 1, setup: (player_x: 420, boss_x: 700, pattern: Some("water"), wait: 1),
+        inputs: [(60, "none"), (2, "phase")], ticks: 150, expect: [Saw("water"), NotHit]),
+    (name: "대시에는 무적이 없다", seed: 1, setup: (player_x: 420, boss_x: 700, pattern: Some("water"), wait: 1),
+        inputs: [(88, "none"), (2, "right+dash")], ticks: 150, expect: [HitBy("water")]),
+
+    // 물약과 데스카운트
+    (name: "물약은 절반을 채운다", seed: 1, setup: (player_x: 300, wait: 100000, hp: Some(200)),
+        inputs: [(2, "potion")], ticks: 5, expect: [Hp(700, 700)]),
+    (name: "물약에는 쿨타임이 있다", seed: 1, setup: (player_x: 300, wait: 100000, hp: Some(100)),
+        inputs: [(2, "potion"), (60, "none"), (2, "potion")], ticks: 80, expect: [Hp(600, 600)]),
+    (name: "쓰러지면 데스카운트를 쓰고 돌아온다", seed: 1, setup: (player_x: 420, boss_x: 700, pattern: Some("water"), wait: 1, hp: Some(100)),
+        inputs: [], ticks: 240, expect: [HitBy("water"), Down, Respawned, Hp(1000, 1000)]),
+
+    // 상태이상
+    (name: "기절하면 움직이지 못한다", seed: 1, setup: (player_x: 420, wait: 100000, status: [(Stun, 60)]),
+        inputs: [(50, "right")], ticks: 50, expect: [EndX(420, 420)]),
+    (name: "반전되면 거꾸로 걷는다", seed: 1, setup: (player_x: 500, wait: 100000, status: [(Reverse, 200)]),
+        inputs: [(60, "right")], ticks: 60, expect: [EndX(375, 385)]),
+    (name: "봉인되면 스킬이 나가지 않는다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000, status: [(Seal, 200)]),
+        inputs: [(30, "attack"), (2, "strong"), (2, "phase")], ticks: 80, expect: [BossDamage(0, 0), Mp(300, 300)]),
+    (name: "봉인되어도 물약과 이동기는 쓴다", seed: 1, setup: (player_x: 420, wait: 100000, hp: Some(200), status: [(Seal, 200)]),
+        inputs: [(2, "potion"), (5, "none"), (2, "right+teleport")], ticks: 30, expect: [Hp(700, 700), EndX(588, 598)]),
+    (name: "돌이 되면 가만히 있어서는 못 움직인다", seed: 1, setup: (player_x: 420, wait: 100000, status: [(Stone, 180)]),
+        inputs: [(100, "none"), (60, "right")], ticks: 160, expect: [EndX(420, 420)]),
+    (name: "돌이 되면 좌우를 번갈아 눌러 빨리 푼다", seed: 1, setup: (player_x: 420, wait: 100000, status: [(Stone, 180)]),
+        inputs: [(4, "right"), (4, "left"), (4, "right"), (4, "left"), (4, "right"), (4, "left"), (4, "right"), (4, "left"),
+            (4, "right"), (4, "left"), (4, "right"), (4, "left"), (90, "right")], ticks: 140, expect: [EndX(500, 620)]),
 ]

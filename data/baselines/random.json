@@ -2,13 +2,13 @@
   "bot": "random",
   "seeds": "0..200",
   "delay": 12,
-  "data_version": "3b783aeb8537025b",
+  "data_version": "948235a4ad34abda",
   "summary": {
     "broken": 0,
     "fights": 200,
-    "hits_per_fight_x100": 396,
+    "hits_per_fight_x100": 2631,
     "median_win_ticks": null,
-    "timeouts": 0,
+    "timeouts": 124,
     "win_permille": 0,
     "wins": 0
   }

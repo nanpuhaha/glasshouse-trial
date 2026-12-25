@@ -1,0 +1,20 @@
+// 스펙 프리셋. 계산 순서는 crates/core/src/damage.rs에 있다. 비율은 천분율
+(
+    name: "견습 등불잡이",
+    hp: 1000,
+    mp: 300,
+    mp_regen: 6,            // 6틱마다 1
+    speed: 1000,
+    jump: 1000,
+    attack: 100,
+    stat: 100,
+    damage: 100,
+    boss_damage: 200,
+    final_damage: [50],
+    crit_rate: 400,
+    crit_damage: 400,
+    ignore_defense: [300, 100],
+    mastery: 900,
+    cooldown_cut: 0,
+    buff_time: 0,
+)

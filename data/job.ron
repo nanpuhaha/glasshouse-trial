@@ -1,27 +1,39 @@
-// 속도는 1틱에 움직이는 1/256픽셀
+// 길이는 픽셀, 속도는 초당 픽셀, 시간은 틱, 비율은 천분율
 (
     name: "등불잡이",
-    hp: 100,
     w: 28,
     h: 52,
-    run_speed: 1150,     // 초당 약 270픽셀
-    ground_accel: 230,
-    air_accel: 140,
-    gravity: 154,
-    max_fall: 3300,
-    jump_speed: 3150,    // 최고 높이 약 123픽셀
-    jump_cut_speed: 1000,
-    coyote: 6,
+    coyote: 0,
     buffer: 7,
-    hurt_invuln: 60,
-    block_invuln: 30,
-    knockback: 1000,
-    dash: (ticks: 10, speed: 3300, cooldown: 75),
-    // 등불 휘두르기
-    attack: (startup: 5, active: 3, recovery: 10, cooldown: 0, damage: 10, reach: 140, y: 4, h: 44, move_permille: 450),
-    // 불꽃 내려치기
-    strong: (startup: 18, active: 4, recovery: 20, cooldown: 240, damage: 50, reach: 190, y: 0, h: 80, move_permille: 0),
-    shield: (ticks: 45, cooldown: 600),
-    // 불빛이 닿는 곳으로 순간 이동. 무적은 없다
-    teleport: (distance: 170, cooldown: 180),
+    gauge_name: "불씨",
+    gauge_max: 100,
+    // 직업마다 있는 이동기만 적는다. 지우면 그 이동기가 없는 직업이 된다
+    moves: (
+        down_jump: (hop: 170, cooldown: 18, reach: 600),
+        double_jump: (forward: 430, up: 330, cooldown: 30),
+        up_jump: (forward: 0, up: 760, cooldown: 120),
+        teleport: (side: 170, vertical: 190, cooldown: 180),
+        dash: (ticks: 10, speed: 760, cooldown: 75),
+    ),
+    skills: [
+        (id: "swing", name: "등불 휘두르기", button: Attack, gauge_gain: 4, repeat: true,
+            startup: 6, active: 3, recovery: 12, cancel_at: 11, move_permille: 0,
+            effects: [Hit(reach: 140, y: 2, h: 50, permille: 1000, lines: 2)]),
+        (id: "spark", name: "불꽃 내려치기", button: Strong, mp: 24, gauge_gain: 12, cooldown: 240,
+            startup: 16, active: 4, recovery: 18, cancel_at: 24, move_permille: 0,
+            effects: [Hit(reach: 190, y: 0, h: 90, permille: 2200, lines: 3)]),
+        (id: "shade", name: "등갓", button: Shield, mp: 15, cooldown: 600, instant: true,
+            effects: [Shield(ticks: 45)]),
+        (id: "wick", name: "심지 돋우기", button: Buff, mp: 40, cooldown: 1800,
+            startup: 14, active: 1, recovery: 8, cancel_at: 16, move_permille: 0,
+            effects: [Buff(ticks: 600, damage: 450)]),
+        (id: "blaze", name: "큰불", button: Burst, mp: 50, gauge: 100, cooldown: 1200,
+            startup: 26, active: 6, recovery: 30, cancel_at: 44, move_permille: 0,
+            effects: [Hit(reach: 260, y: 0, h: 150, permille: 2600, lines: 8)]),
+        (id: "pin", name: "그림자 못", button: Bind, mp: 40, cooldown: 3600,
+            startup: 20, active: 2, recovery: 14, cancel_at: 24, move_permille: 0,
+            effects: [Bind(ticks: 300, resist: 3600)]),
+        (id: "flicker", name: "깜박임", button: Phase, mp: 30, cooldown: 1800, instant: true,
+            effects: [Invuln(ticks: 70)]),
+    ],
 )

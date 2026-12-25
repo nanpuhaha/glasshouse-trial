@@ -41,7 +41,7 @@ jobs:
       - run: cargo build --release --locked -p gt-cli
       - name: 화면 비교(이 환경 하나에서만)
         run: |
-          for t in 260 700; do
+          for t in 260 700 1500; do
             ./target/release/gt shot --replay data/golden/rule-1.json --at $t --out evidence/shot-$t.png --compare data/golden/shots/rule-1-$t.png
           done
       - run: ./target/release/gt run --bot rule --seeds 0..200 --baseline data/baselines/rule.json

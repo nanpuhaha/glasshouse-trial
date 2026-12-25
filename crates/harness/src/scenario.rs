@@ -1,6 +1,13 @@
 use std::collections::BTreeSet;
 
-use gt_core::{Content, Event, Input, Outcome, State, geom::px, invariant, state::BossMode, step};
+use gt_core::{
+    Content, Event, Input, Outcome, State,
+    content::{Line, StatusKind},
+    geom::{px, vel},
+    invariant, physics,
+    state::BossMode,
+    step,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{data, replay::Replay};
@@ -17,6 +24,11 @@ pub struct Setup {
     pub pattern: Option<String>,
     /// 첫 공격까지 남은 시간. 아주 크게 주면 보스가 가만히 있다.
     pub wait: Option<i32>,
+    pub hp: Option<i32>,
+    pub gauge: Option<i32>,
+    pub status: Vec<(StatusKind, i32)>,
+    /// 과열 상태로 시작한다(남은 틱)
+    pub overheat: Option<i32>,
 }
 
 impl Setup {
@@ -25,8 +37,17 @@ impl Setup {
         if let Some(x) = self.player_x {
             s.player.x = px(x);
         }
-        if let Some(y) = self.player_y {
-            s.player.y = px(y);
+        s.player.y = px(self.player_y.unwrap_or(0));
+        // 적어 준 높이 바로 아래의 발판에 세운다.
+        physics::place(c, &mut s.player);
+        if let Some(hp) = self.hp {
+            s.player.hp = hp;
+        }
+        if let Some(g) = self.gauge {
+            s.player.gauge = g;
+        }
+        for (k, t) in &self.status {
+            s.player.status[*k as usize] = *t;
         }
         if let Some(x) = self.boss_x {
             s.boss.x = px(x);
@@ -34,15 +55,19 @@ impl Setup {
         }
         if let Some(hp) = self.boss_hp {
             s.boss.hp = hp;
+            s.boss.phase = s.phase_by_hp(c) as u8;
         }
         if let Some(id) = &self.pattern {
             let i = c
                 .pattern_index(id)
                 .ok_or_else(|| format!("없는 패턴 id: {id}"))?;
-            s.boss.forced = Some(i as u8);
+            s.boss.queued = Some(i as u8);
         }
         if let Some(left) = self.wait {
             s.boss.mode = BossMode::Idle { left };
+        }
+        if let Some(left) = self.overheat {
+            s.boss.mode = BossMode::Overheat { left };
         }
         invariant::check(c, &s).map_err(|e| format!("setup이 잘못됨: {e}"))?;
         Ok(s)
@@ -56,6 +81,9 @@ pub struct Scenario {
     pub seed: u64,
     #[serde(default)]
     pub setup: Setup,
+    /// 이 시나리오에서만 쓰는 발판. 발판 규칙을 따로 떼어 시험할 때 쓴다.
+    #[serde(default)]
+    pub lines: Option<Vec<Line>>,
     /// (틱 수, 누르고 있는 버튼). 다 쓰면 아무것도 누르지 않는다.
     pub inputs: Vec<(u32, String)>,
     pub ticks: u32,
@@ -73,8 +101,25 @@ pub enum Expect {
     Blocked(String),
     /// 이 패턴이 실제로 나왔다. 피하는 시나리오가 헛돌지 않았는지 확인한다.
     Saw(String),
-    BossDamage(i32),
+    /// 보스에게 준 피해(양 끝 포함)
+    BossDamage(i32, i32),
     Overheated,
+    /// 이 상태이상에 걸린다
+    Status(StatusKind),
+    Down,
+    Respawned,
+    Bound(bool),
+    /// 끝났을 때 딛고 있는 발판 번호
+    OnLine(u8),
+    InAir,
+    Climbing,
+    Hp(i32, i32),
+    Mp(i32, i32),
+    Gauge(i32, i32),
+    /// 한 틱이라도 이보다 빨리 옆으로 움직였다(초당 픽셀)
+    Faster(i32),
+    /// 한 번도 이보다 빨리 옆으로 움직이지 않았다(초당 픽셀)
+    NeverFaster(i32),
     /// 끝났을 때의 위치(픽셀, 양 끝 포함).
     EndX(i32, i32),
     EndY(i32, i32),
@@ -102,7 +147,14 @@ pub fn expand(script: &[(u32, String)]) -> Result<Vec<Input>, String> {
 }
 
 /// 시나리오를 돌린다. 기록을 함께 돌려주므로 실패하면 그대로 증거가 된다.
-pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay), String> {
+pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay, Content), String> {
+    let mut c = c.clone();
+    if let Some(l) = &sc.lines {
+        c.stage.lines.clone_from(l);
+        c.stage.climbs.clear();
+        c.validate().map_err(|e| format!("{}: {e}", sc.name))?;
+    }
+    let c = &c;
     let mut s = sc.setup.state(c, sc.seed)?;
     let mut rec = Replay::start(c, sc.seed, &s, "scenario");
     let script = expand(&sc.inputs)?;
@@ -111,13 +163,20 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay), String> {
     }
     let hp = s.boss.hp;
     let (mut hit, mut blocked, mut saw) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    let mut hot = false;
+    let mut afflicted = Vec::new();
+    let (mut hot, mut fell, mut back, mut bound) = (false, false, false, None);
+    let mut fastest = 0;
     let mut peak = s.player.y;
     let mut failures = Vec::new();
     for t in 0..sc.ticks as usize {
         let input = script.get(t).copied().unwrap_or(Input::NONE);
+        let x = s.player.x;
         for e in step(c, &mut s, input) {
             match e {
+                Event::Status { kind } => afflicted.push(kind),
+                Event::Down { .. } => fell = true,
+                Event::Respawn => back = true,
+                Event::Bind { ok } => bound = Some(ok),
                 Event::PlayerHit { pattern, .. } => {
                     hit.insert(pattern);
                 }
@@ -132,6 +191,9 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay), String> {
             }
         }
         rec.push(input, &s);
+        if s.player.jumped_by == (0, 0) && !back {
+            fastest = fastest.max((s.player.x - x).abs());
+        }
         peak = peak.max(s.player.y);
         if let Err(e) = invariant::check(c, &s) {
             failures.push(format!("틱 {}: {e}", s.tick));
@@ -154,7 +216,19 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay), String> {
             Expect::NotHit => hit.is_empty(),
             Expect::Blocked(id) => named(&blocked, id)?,
             Expect::Saw(id) => named(&saw, id)?,
-            Expect::BossDamage(n) => hp - s.boss.hp == *n,
+            Expect::BossDamage(a, b) => (*a..=*b).contains(&(hp - s.boss.hp)),
+            Expect::Status(k) => afflicted.contains(k),
+            Expect::Down => fell,
+            Expect::Respawned => back,
+            Expect::Bound(b) => bound == Some(*b),
+            Expect::OnLine(i) => s.player.ground == Some(*i),
+            Expect::InAir => s.player.ground.is_none() && s.player.climb.is_none(),
+            Expect::Climbing => s.player.climb.is_some(),
+            Expect::Hp(a, b) => (*a..=*b).contains(&s.player.hp),
+            Expect::Mp(a, b) => (*a..=*b).contains(&s.player.mp),
+            Expect::Gauge(a, b) => (*a..=*b).contains(&s.player.gauge),
+            Expect::Faster(v) => fastest > vel(*v),
+            Expect::NeverFaster(v) => fastest <= vel(*v),
             Expect::Overheated => hot,
             Expect::EndX(a, b) => within(s.player.x, *a, *b),
             Expect::EndY(a, b) => within(s.player.y, *a, *b),
@@ -163,10 +237,13 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay), String> {
         };
         if !ok {
             failures.push(format!(
-                "기대 {e:?}: x={} y={} 최고={} 보스 피해={} 맞은 패턴={:?} 결과={:?}",
+                "기대 {e:?}: x={} y={} 최고={} 발판={:?} 체력={} 가장 빠름={} 보스 피해={} 맞은 패턴={:?} 결과={:?}",
                 s.player.x / px(1),
                 s.player.y / px(1),
                 peak / px(1),
+                s.player.ground,
+                s.player.hp,
+                fastest / vel(1),
                 hp - s.boss.hp,
                 hit.iter()
                     .map(|i| &c.boss.patterns[*i as usize].id)
@@ -183,7 +260,7 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay), String> {
         hash: format!("{:016x}", gt_core::snapshot::hash(&s)),
         failures,
     };
-    Ok((report, rec))
+    Ok((report, rec, c.clone()))
 }
 
 /// 폴더면 안의 .ron을 이름 순서로 모두 읽는다.

@@ -21,7 +21,7 @@ class Watch(BaseCallback):
     def __init__(self, out: Path, every: int):
         super().__init__()
         self.out, self.every, self.next = out, every, every
-        self.best, self.start = -1.0, time.time()
+        self.best, self.start = -9.0, time.time()
 
     def _on_step(self):
         return True
@@ -38,10 +38,40 @@ class Watch(BaseCallback):
         with (self.out / "log.jsonl").open("a") as f:
             f.write(json.dumps(row) + "\n")
         print(row, flush=True)
-        score = s["win_rate"] - 0.02 * s["hits"]
+        # 이기는 것이 먼저, 그다음 덜 맞고 빨리 끝내는 것
+        score = s["win_rate"] - 0.01 * s["hits"] - 0.002 * (s["median_win_sec"] or 180)
         if score > self.best:
             self.best = score
             self.model.save(self.out / "best.zip")
+
+
+def learn_value(model, steps: int):
+    """모방한 행동을 망가뜨리지 않게, 행동 쪽을 얼리고 가치 쪽부터 맞춘다."""
+    parts = [model.policy.mlp_extractor.policy_net, model.policy.action_net]
+    frozen = [p for m in parts for p in m.parameters()]
+    for q in frozen:
+        q.requires_grad_(False)
+    model.learn(steps)
+    for q in frozen:
+        q.requires_grad_(True)
+
+
+def make(env, seed: int, lr=3e-4):
+    return PPO(
+        "MlpPolicy",
+        env,
+        n_steps=128,
+        batch_size=4096,
+        n_epochs=4,
+        gamma=0.997,
+        gae_lambda=0.95,
+        ent_coef=0.002,
+        learning_rate=lr,
+        clip_range=0.2,
+        policy_kwargs={"net_arch": [256, 256]},
+        seed=seed,
+        device="cpu",
+    )
 
 
 def main():
@@ -52,30 +82,20 @@ def main():
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--every", type=int, default=500_000)
     p.add_argument("--resume", type=Path)
+    p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--warmup", type=int, default=0, help="처음 이만큼은 가치만 배우고 행동은 그대로 둔다")
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(a.threads)
     env = Fights(a.envs, seed=a.seed)
-    lr = lambda left: 1e-4 + 2.5e-4 * left  # noqa: E731
+    lr = lambda left: a.lr * (0.2 + 0.8 * left)  # noqa: E731
     if a.resume:
         model = PPO.load(a.resume, env=env, device="cpu", learning_rate=lr)
     else:
-        model = PPO(
-            "MlpPolicy",
-            env,
-            n_steps=128,
-            batch_size=4096,
-            n_epochs=4,
-            gamma=0.995,
-            gae_lambda=0.95,
-            ent_coef=0.005,
-            learning_rate=lr,
-            clip_range=0.2,
-            policy_kwargs={"net_arch": [256, 256]},
-            seed=a.seed,
-            device="cpu",
-        )
+        model = make(env, a.seed, lr)
+    if a.warmup:
+        learn_value(model, a.warmup)
     model.learn(a.steps, callback=Watch(a.out, a.every))
     model.save(a.out / "last.zip")
 

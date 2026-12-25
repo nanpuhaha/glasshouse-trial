@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 #[derive(Parser)]
 #[command(name = "gt", about = "보스전 훈련 게임을 화면 없이 돌리고 확인한다")]
 struct Cli {
-    /// 데이터 폴더. 없으면 실행 파일에 든 기본값을 쓴다.
+    /// 데이터 폴더나 증거 폴더의 content.json. 없으면 실행 파일에 든 기본값을 쓴다.
     #[arg(long, global = true)]
     data: Option<PathBuf>,
     /// 실패 증거를 남길 폴더
@@ -125,7 +125,7 @@ fn go(cli: &Cli) -> Result<(Value, bool), String> {
     };
     match &cli.cmd {
         Cmd::Run(a) => match &a.scenario {
-            Some(p) => run_scenarios(cli, &c, p),
+            Some(p) => run_scenarios(cli, &c, p, a.save.as_deref()),
             None => run_bot(cli, &c, a),
         },
         Cmd::State(a) => state(&c, a),
@@ -134,18 +134,26 @@ fn go(cli: &Cli) -> Result<(Value, bool), String> {
     }
 }
 
-fn run_scenarios(cli: &Cli, c: &Content, path: &Path) -> Result<(Value, bool), String> {
+fn run_scenarios(
+    cli: &Cli,
+    c: &Content,
+    path: &Path,
+    save: Option<&Path>,
+) -> Result<(Value, bool), String> {
     let mut out = Vec::new();
     let mut ok = true;
     for sc in scenario::load_all(path)? {
-        let (rep, rec) = scenario::run(c, &sc)?;
+        let (rep, rec, used) = scenario::run(c, &sc)?;
+        if let Some(d) = save {
+            rec.save(&d.join(format!("{}.json", out.len())))?;
+        }
         let mut v = json!(rep);
         if !rep.ok {
             ok = false;
             let dir = evidence::write(
                 &cli.evidence,
                 &format!("scenario-{}", sc.name),
-                c,
+                &used,
                 &rec,
                 rec.len(),
                 &rep.failures.join("; "),

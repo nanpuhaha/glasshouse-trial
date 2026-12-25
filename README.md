@@ -17,16 +17,50 @@ cargo run --release
 
 | 키 | 동작 | 키 | 동작 |
 | --- | --- | --- | --- |
-| ← → | 이동 | K | 키 설정 |
-| Space | 점프 | R / N | 같은 판 / 새로운 판 |
-| ↓ + Space | 발판에서 내려오기 | P | 멈춤 |
-| A | 기본 공격 | - / = | 느리게 / 빠르게 |
-| E | 강한 공격 | 1 / 2 | 구간 시작 / 되돌아가기 |
-| F | 대시 | 3 | 맞으면 저절로 되돌아가기 |
-| D | 텔레포트 | B / T | 규칙 봇 / 추천 시범 |
-| Ctrl | 보호막 | H / M | 판정 보기 / 소리 |
+| ← → | 이동 | A | 기본 공격 (불씨를 모은다) |
+| Space | 점프, 공중에서 한 번 더 누르면 더블 점프 | E | 불꽃 내려치기 |
+| ↑ + Space (공중) | 윗점프 | W | 심지 돋우기 (극딜 준비) |
+| ↓ + Space | 아래 점프 | Q | 큰불 (불씨 100) |
+| ↑ ↓ | 사다리와 밧줄 | S | 그림자 못 (보스 묶기) |
+| D | 텔레포트 | Shift | 깜박임 (잠깐 무적) |
+| F | 대시 | Ctrl | 등갓 (한 번 막기) |
+| | | C | 물약 |
 
-왼쪽 여덟 줄의 전투 키는 K 화면에서 바꿀 수 있고, 다음에 켤 때도 그대로다. 맥에서는 Ctrl과 화살표를 함께 누르면 시스템 기능이 먼저 반응할 수 있다.
+| 메뉴 키 | 동작 | 메뉴 키 | 동작 |
+| --- | --- | --- | --- |
+| K | 키 설정 | 1 / 2 | 구간 시작 / 되돌아가기 |
+| R / N | 같은 판 / 새로운 판 | 3 | 맞으면 저절로 되돌아가기 |
+| P | 멈춤 | B / T | 규칙 봇 / 추천 시범 |
+| - / = | 느리게 / 빠르게 | 시범을 보다가 T | 시범을 그림자로 두고 함께 하기 |
+| H | 전조와 판정 보기 | M | 소리 |
+
+전투 키는 K 화면에서 바꿀 수 있고, 다음에 켤 때도 그대로다. 맥에서는 Ctrl과 화살표를 함께 누르면 시스템 기능이 먼저 반응할 수 있다.
+
+## 수치 바꾸기
+
+`data/`의 파일을 고치고 `cargo run --release -- --data ../../data`로 켜면 다시 컴파일하지 않아도 된다.
+
+| 파일 | 내용 |
+| --- | --- |
+| `physics.ron` | 걷기, 점프, 중력, 밀림 |
+| `rules.ron` | 데스카운트, 물약, 상태이상 |
+| `stage.ron` | 발판, 벽, 사다리 |
+| `spec.ron` | 공격력, 치명타, 방어 무시, 쿨타임 감소, 버프 시간 |
+| `job.ron` | 이동기와 스킬 |
+| `boss.ron` | 단계, 패턴, 전조, 판정, 피해, 밀림, 상태이상 |
+
+## AI 학습
+
+```
+python -m venv .venv && . .venv/bin/activate
+pip install -r python/requirements.txt
+(cd crates/py && maturin develop --release)
+python python/imitate.py --replays replays --bot 400 --out runs/seed
+python python/train.py --resume runs/seed/seed.zip --warmup 500_000 --steps 20_000_000 --out runs/ppo
+python python/evaluate.py runs/ppo/best.zip --out runs/ppo/eval
+```
+
+직접 플레이한 전투는 `replays` 폴더에 저장된다. 규칙이 바뀌기 전의 기록은 저절로 건너뛴다.
 
 ## 더 보기
 

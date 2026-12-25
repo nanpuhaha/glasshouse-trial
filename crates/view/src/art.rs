@@ -2,11 +2,15 @@ use std::f32::consts::{PI, TAU};
 
 use gt_core::{
     Content, State,
-    content::PatternKind,
-    state::{BossMode, Hazard, SwingKind},
+    content::{ClimbKind, Effect, Shape as Form, StatusKind},
+    state::{BossMode, Hazard},
 };
 
-use crate::{FLOOR, HEIGHT, LEFT, WIDTH, shape::Color, shape::Scene, sx, sy, to_px};
+use crate::{
+    FLOOR, HEIGHT, LEFT, WIDTH,
+    shape::{Align, Color, Scene},
+    sx, sy, to_px,
+};
 
 const COPPER: Color = Color::hex(0xb9_7a_4b);
 const COPPER_DARK: Color = Color::hex(0x7c_4b_33);
@@ -18,6 +22,33 @@ const WATER: Color = Color::hex(0x5c_c3_f0);
 const CLAY: Color = Color::hex(0xe0_85_4f);
 const VINE: Color = Color::hex(0x7f_c8_4e);
 const WHITE: Color = Color::hex(0xff_ff_ff);
+const DANGER: Color = Color::hex(0xff_5a_4a);
+
+/// 상태이상마다 정해 둔 색과 이름. 장판, 머리 위 표시, 상태 칸이 함께 쓴다.
+pub fn status_look(k: StatusKind) -> (Color, &'static str) {
+    match k {
+        StatusKind::Stun => (Color::hex(0xc8_94_5a), "기절"),
+        StatusKind::Dark => (Color::hex(0x9a_86_c8), "암흑"),
+        StatusKind::Reverse => (Color::hex(0xf0_dc_5a), "반전"),
+        StatusKind::Seal => (Color::hex(0xf0_9a_3c), "봉인"),
+        StatusKind::Stone => (Color::hex(0x8f_b8_8a), "석화"),
+    }
+}
+
+/// 공격의 색: 상태이상을 거는 것은 그 색, 아니면 모양마다 다른 색
+fn tone(c: &Content, h: &Hazard) -> Color {
+    let a = h.data(c);
+    if let Some((k, _)) = a.status {
+        return status_look(k).0;
+    }
+    match a.shape {
+        Form::Wave { .. } => WATER,
+        Form::Drops { .. } => CLAY,
+        Form::Wall { .. } => VINE,
+        Form::Zones { .. } => Color::hex(0xff_e0_7a),
+        Form::Safe { .. } => DANGER,
+    }
+}
 
 fn lerp(a: i32, b: i32, t: f32) -> f32 {
     let (a, b) = (to_px(a), to_px(b));
@@ -92,18 +123,74 @@ pub fn stage(s: &mut Scene, c: &Content) {
     for x in [LEFT - 6.0, sx(w)] {
         s.rect(x, 0.0, 6.0, FLOOR, PATINA_DARK);
     }
-    for p in &c.stage.platforms {
-        let (x, y, w) = (sx(p.x as f32), sy(p.y as f32), p.w as f32);
-        for lx in [x + 14.0, x + w - 20.0] {
-            s.rect(lx, y + 10.0, 6.0, FLOOR - y - 10.0, COPPER_DARK.a(0.55));
+    for k in &c.stage.climbs {
+        let (x, top, bot) = (sx(k.x as f32), sy(k.top as f32), sy(k.bottom as f32));
+        match k.kind {
+            ClimbKind::Ladder => {
+                for ox in [-9.0, 6.0] {
+                    s.rect(x + ox, top - 6.0, 3.0, bot - top + 6.0, COPPER);
+                }
+                let mut y = top + 4.0;
+                while y < bot {
+                    s.rect(x - 7.0, y, 14.0, 3.0, COPPER_DARK);
+                    y += 12.0;
+                }
+            }
+            ClimbKind::Rope => {
+                s.rect(
+                    x - 1.5,
+                    top - 4.0,
+                    3.0,
+                    bot - top + 4.0,
+                    Color::hex(0xc9_b0_7a),
+                );
+                let mut y = top + 6.0;
+                while y < bot {
+                    s.circle(x, y, 3.0, Color::hex(0xa8_8c_58));
+                    y += 22.0;
+                }
+            }
         }
-        s.rect(x, y, w, 12.0, COPPER_DARK);
-        s.rect(x, y, w, 4.0, COPPER);
+    }
+    for l in c.stage.lines.iter().filter(|l| !l.solid) {
+        let (a, b) = l.ends();
+        let (p, q) = (
+            [sx(a.0 as f32), sy(a.1 as f32)],
+            [sx(b.0 as f32), sy(b.1 as f32)],
+        );
+        if l.is_wall() {
+            let (top, bot) = (p[1].min(q[1]), p[1].max(q[1]));
+            s.rect(p[0] - 2.0, top, 4.0, bot - top, COPPER);
+            continue;
+        }
+        // 다리는 평평한 발판에만 세운다.
+        if a.1 == b.1 {
+            for lx in [p[0] + 10.0, q[0] - 16.0] {
+                s.rect(
+                    lx,
+                    p[1] + 10.0,
+                    6.0,
+                    FLOOR - p[1] - 10.0,
+                    COPPER_DARK.a(0.45),
+                );
+            }
+        }
+        for (dy, h, col) in [(0.0, 11.0, COPPER_DARK), (0.0, 4.0, COPPER)] {
+            s.poly(
+                &[
+                    [p[0], p[1] + dy],
+                    [q[0], q[1] + dy],
+                    [q[0], q[1] + h],
+                    [p[0], p[1] + h],
+                ],
+                col,
+            );
+        }
     }
 }
 
 fn hazard_xy(h: &Hazard, alpha: f32) -> (f32, f32, f32, f32) {
-    let back = if h.delay == 0 { 1.0 - alpha } else { 0.0 };
+    let back = if h.live() { 1.0 - alpha } else { 0.0 };
     let x = to_px(h.rect.x) - to_px(h.vx) * back;
     let y = to_px(h.rect.y) - to_px(h.vy) * back;
     (x, y, to_px(h.rect.w), to_px(h.rect.h))
@@ -112,23 +199,24 @@ fn hazard_xy(h: &Hazard, alpha: f32) -> (f32, f32, f32, f32) {
 /// 예고는 색만이 아니라 모양으로도 구분한다. 차오르는 정도가 남은 시간이다.
 pub fn telegraphs(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
     let width = c.stage.width as f32;
-    for h in st.hazards.iter().filter(|h| h.delay > 0) {
+    for h in st.hazards.iter().filter(|h| h.seen() && !h.live()) {
         let t = (1.0 - (h.delay as f32 - alpha) / h.delay_max as f32).clamp(0.0, 1.0);
         let (x, y, w, ht) = hazard_xy(h, alpha);
-        match &c.boss.patterns[h.pattern as usize].kind {
-            PatternKind::Wave { .. } => {
+        let col = tone(c, h);
+        match h.shape(c) {
+            Form::Wave { .. } => {
                 let (from, to) = if h.vx > 0 { (x, width) } else { (x + w, 0.0) };
                 let edge = from + (to - from) * t;
                 let (a, b) = (from.min(to), from.max(to));
-                s.rect(sx(a), sy(ht), b - a, ht, WATER.a(0.13));
+                s.rect(sx(a), sy(ht), b - a, ht, col.a(0.13));
                 let (a, b) = (from.min(edge), from.max(edge));
-                s.rect(sx(a), sy(ht), b - a, ht, WATER.a(0.25));
+                s.rect(sx(a), sy(ht), b - a, ht, col.a(0.25));
                 s.rect(
                     sx(from.min(to)),
                     sy(ht) - 2.0,
                     (to - from).abs(),
                     2.0,
-                    WATER.a(0.8),
+                    col.a(0.8),
                 );
                 let dir = h.vx.signum() as f32;
                 let n = ((to - from).abs() / 90.0) as i32;
@@ -139,17 +227,17 @@ pub fn telegraphs(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
                         [cx - dir * 6.0, cy - 8.0],
                         [cx + dir * 4.0, cy],
                         3.0,
-                        WATER.a(0.8),
+                        col.a(0.8),
                     );
                     s.line(
                         [cx - dir * 6.0, cy + 8.0],
                         [cx + dir * 4.0, cy],
                         3.0,
-                        WATER.a(0.8),
+                        col.a(0.8),
                     );
                 }
             }
-            PatternKind::Drops { .. } => {
+            Form::Drops { .. } => {
                 let top = y;
                 s.rect(sx(x) + 2.0, sy(top), w - 4.0, top, CLAY.a(0.10 + 0.10 * t));
                 s.rect(sx(x) + 2.0, sy(top * t), w - 4.0, top * t, CLAY.a(0.10));
@@ -161,7 +249,7 @@ pub fn telegraphs(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
                     CLAY.a(0.9),
                 );
             }
-            PatternKind::Wall { .. } => {
+            Form::Wall { .. } => {
                 let dir = h.vx.signum() as f32;
                 let reach = width * t;
                 let left = if dir > 0.0 { 0.0 } else { width - reach };
@@ -189,15 +277,43 @@ pub fn telegraphs(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
                     }
                 }
             }
+            Form::Zones { .. } => {
+                let tall = ht > 300.0;
+                s.rect(sx(x) + 1.0, sy(y + ht), w - 2.0, ht, col.a(0.07 + 0.10 * t));
+                s.rect(sx(x) + 1.0, sy(y + ht * t), w - 2.0, ht * t, col.a(0.13));
+                if !tall {
+                    s.rect(sx(x) + 1.0, sy(y + ht) - 2.0, w - 2.0, 3.0, col.a(0.85));
+                }
+                s.rect(sx(x) + 2.0, sy(y) - 8.0, w - 4.0, 8.0, col.a(0.35));
+                s.rect(sx(x) + 2.0, sy(y) - 8.0, (w - 4.0) * t, 8.0, col);
+                // 빗금으로 떨어지는 공격과 구분한다.
+                let mut ox = 14.0;
+                while ox < w - 10.0 {
+                    let (bx, by) = (sx(x + ox), sy(y) - 12.0);
+                    s.line([bx - 5.0, by], [bx + 5.0, by - 12.0], 2.5, col.a(0.8));
+                    ox += 22.0;
+                }
+            }
+            Form::Safe { .. } => {
+                let pulse = if t > 0.6 {
+                    (h.delay as f32 * 0.35).sin() * 0.05
+                } else {
+                    0.0
+                };
+                s.rect(sx(x), sy(ht), w, ht, col.a(0.08 + 0.14 * t + pulse));
+                s.rect(sx(x), sy(0.0) - 8.0, w, 8.0, col.a(0.3));
+                s.rect(sx(x), sy(0.0) - 8.0, w * t, 8.0, col);
+            }
         }
     }
 }
 
 pub fn hazards(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
-    for h in st.hazards.iter().filter(|h| h.delay == 0) {
+    for h in st.hazards.iter().filter(|h| h.live()) {
         let (x, y, w, ht) = hazard_xy(h, alpha);
-        match &c.boss.patterns[h.pattern as usize].kind {
-            PatternKind::Wave { .. } => {
+        let col = tone(c, h);
+        match h.shape(c) {
+            Form::Wave { .. } => {
                 let d = h.vx.signum() as f32;
                 let (front, back) = if d > 0.0 { (x + w, x) } else { (x, x + w) };
                 for i in 1..5 {
@@ -205,7 +321,7 @@ pub fn hazards(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
                         sx(back - d * i as f32 * 20.0),
                         sy(6.0),
                         12.0 - i as f32 * 2.0,
-                        WATER.a(0.35 - i as f32 * 0.06),
+                        col.a(0.35 - i as f32 * 0.06),
                     );
                 }
                 s.poly(
@@ -215,13 +331,13 @@ pub fn hazards(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
                         [sx(front), sy(ht)],
                         [sx(front), sy(0.0)],
                     ],
-                    WATER,
+                    col,
                 );
                 s.circle(sx(front - d * 9.0), sy(ht - 9.0), 9.0, GLASS);
                 s.circle(sx(front - d * 24.0), sy(ht - 14.0), 6.0, GLASS.a(0.8));
                 s.rect(sx(x), sy(6.0), w, 6.0, GLASS.a(0.5));
             }
-            PatternKind::Drops { .. } => {
+            Form::Drops { .. } => {
                 for i in 0..3 {
                     let pw = w / 3.0;
                     let (px, top) = (sx(x + pw * i as f32), sy(y + ht * 0.72));
@@ -250,7 +366,7 @@ pub fn hazards(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
                     s.rect(px + 1.0, top, pw - 2.0, 9.0, CLAY.mix(COPPER_DARK, 0.4));
                 }
             }
-            PatternKind::Wall { .. } => {
+            Form::Wall { .. } => {
                 s.rect(sx(x), sy(y + ht), w, ht, Color::hex(0x2f_6b_35));
                 for i in 0..3 {
                     s.rect(
@@ -282,6 +398,110 @@ pub fn hazards(s: &mut Scene, c: &Content, st: &State, alpha: f32) {
                     }
                 }
             }
+            Form::Zones { w: zone, .. } => {
+                let tall = ht > 300.0;
+                s.rect(
+                    sx(x),
+                    sy(y + ht),
+                    w,
+                    ht,
+                    col.a(if tall { 0.55 } else { 0.42 }),
+                );
+                s.rect(sx(x + w * 0.25), sy(y + ht), w * 0.5, ht, WHITE.a(0.28));
+                if !tall {
+                    let n = (*zone / 18).max(1);
+                    for i in 0..n {
+                        let f = i as f32 / n as f32;
+                        let sway = (st.tick as f32 * 0.12 + i as f32 * 1.7).sin();
+                        let cx = sx(x + 9.0 + f * w);
+                        s.circle(
+                            cx,
+                            sy(y + ht * (0.45 + 0.35 * sway)),
+                            6.0 + (i % 3) as f32 * 2.0,
+                            col,
+                        );
+                    }
+                }
+            }
+            Form::Safe { .. } => {
+                s.rect(sx(x), sy(ht), w, ht, col.a(0.75));
+                s.rect(sx(x), sy(ht), w, ht, WHITE.a(0.25));
+            }
+        }
+    }
+}
+
+/// 태엽 종이 울리기 전에 안전한 칸에 유리 덮개를 내린다.
+pub fn covers(s: &mut Scene, c: &Content, st: &State) {
+    let unsafe_now: Vec<&Hazard> = st
+        .hazards
+        .iter()
+        .filter(|h| h.seen() && matches!(h.shape(c), Form::Safe { .. }))
+        .collect();
+    let Some(h) = unsafe_now.first() else { return };
+    let Form::Safe { w, .. } = h.shape(c) else {
+        return;
+    };
+    let t = (1.0 - h.delay as f32 / h.delay_max as f32).clamp(0.0, 1.0);
+    let drop = (1.0 - (t * 4.0).min(1.0)) * 120.0;
+    for i in 0..c.stage.width / w {
+        let mid = gt_core::px(i * w + w / 2);
+        if unsafe_now
+            .iter()
+            .any(|h| h.rect.x < mid && h.rect.right() > mid)
+        {
+            continue;
+        }
+        let (x, w) = (sx((i * w) as f32), *w as f32);
+        let top = 240.0 + drop;
+        s.rect(x + 3.0, sy(top - 60.0), w - 6.0, top - 60.0, GLASS.a(0.14));
+        s.poly(
+            &[
+                [x + 3.0, sy(top - 60.0)],
+                [x + w * 0.25, sy(top - 15.0)],
+                [x + w * 0.5, sy(top)],
+                [x + w * 0.75, sy(top - 15.0)],
+                [x + w - 3.0, sy(top - 60.0)],
+            ],
+            GLASS.a(0.22),
+        );
+        for lx in [x + 3.0, x + w - 6.0] {
+            s.rect(lx, sy(top - 60.0), 3.0, top - 60.0, GLASS.a(0.9));
+        }
+        s.circle(x + w * 0.5, sy(top) - 6.0, 7.0, COPPER);
+        s.text(
+            x + w / 2.0,
+            sy(top - 80.0),
+            18.0,
+            Align::Center,
+            WHITE,
+            "안전",
+        );
+    }
+}
+
+/// 암흑에 걸리면 가까운 곳만 보인다. 봇이 보는 범위와 같다.
+pub fn dark(s: &mut Scene, c: &Content, st: &State) {
+    if !st.player.has(StatusKind::Dark) {
+        return;
+    }
+    let r = c.rules.dark_radius as f32;
+    let x = sx(to_px(st.player.x));
+    let night = Color::hex(0x05_09_0c);
+    for (k, a) in [(0.0, 0.94), (-40.0, 0.55), (-80.0, 0.30)] {
+        let (l, q) = (x - r - k, x + r + k);
+        if k == 0.0 {
+            s.rect(0.0, 80.0, l.max(0.0), HEIGHT - 80.0, night.a(a));
+            s.rect(
+                q.min(WIDTH),
+                80.0,
+                (WIDTH - q).max(0.0),
+                HEIGHT - 80.0,
+                night.a(a),
+            );
+        } else {
+            s.rect(l - 40.0, 80.0, 40.0, HEIGHT - 80.0, night.a(a));
+            s.rect(q, 80.0, 40.0, HEIGHT - 80.0, night.a(a));
         }
     }
 }
@@ -410,11 +630,11 @@ pub fn boss(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, f
 
     // 유리 덮개 속 꽃봉오리가 눈처럼 빛난다
     let glow = match cur.boss.mode {
-        BossMode::Cast { pattern, .. } => match c.boss.patterns[pattern as usize].kind {
-            PatternKind::Wave { .. } => WATER,
-            PatternKind::Drops { .. } => CLAY,
-            PatternKind::Wall { .. } => VINE,
-        },
+        BossMode::Cast { pattern, .. } => cur
+            .hazards
+            .iter()
+            .find(|h| h.pattern == pattern)
+            .map_or(DANGER, |h| tone(c, h)),
         BossMode::Overheat { .. } => Color::hex(0xff_6b_4a),
         _ => Color::hex(0xf3_a6_c8),
     };
@@ -439,6 +659,29 @@ pub fn boss(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, f
         3.0,
         GLASS.a(0.7),
     );
+
+    if cur.boss.bound > 0 {
+        // 그림자 못이 꽂힌 동안
+        let night = Color::hex(0x2a_1e_3e);
+        for i in 0..5 {
+            let px = x + 6.0 + i as f32 * (w - 12.0) / 4.0;
+            let up = 46.0 + ((i * 23) % 30) as f32;
+            s.poly(
+                &[[px - 6.0, FLOOR], [px + 6.0, FLOOR], [px + 2.0, FLOOR - up]],
+                night,
+            );
+            s.line([px, FLOOR - 4.0], [px + 2.0, FLOOR - up], 2.0, FLAME.a(0.8));
+        }
+        let f = (cur.boss.bound as f32 / 300.0).min(1.0);
+        s.rect(mid - 52.0, top - 52.0, 104.0, 10.0, Color::hex(0x10_18_1c));
+        s.rect(
+            mid - 50.0,
+            top - 50.0,
+            100.0 * f,
+            6.0,
+            Color::hex(0x9a_86_c8),
+        );
+    }
 
     if let BossMode::Overheat { left } = cur.boss.mode {
         for i in 0..6 {
@@ -465,22 +708,47 @@ pub fn boss(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, f
 
 pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, flash: f32) {
     let p = &cur.player;
-    let (w, h) = (c.job.w as f32, c.job.h as f32);
+    if p.down > 0 {
+        // 쓰러진 자리에 꺼진 등불만 남는다.
+        let (x, y) = (sx(to_px(p.x)), sy(to_px(p.y)));
+        s.rect(x - 7.0, y - 14.0, 14.0, 14.0, COPPER_DARK);
+        s.circle(x, y - 20.0 - (cur.tick % 40) as f32, 5.0, WHITE.a(0.2));
+        return;
+    }
+    let h = c.job.h as f32;
     // 순간 이동한 틱은 사이를 잇지 않고 나온 자리에 그린다.
-    let from = if p.jumped_by != 0 { p.x } else { prev.player.x };
-    let x = sx(lerp(from, p.x, alpha));
-    let foot = sy(lerp(prev.player.y, p.y, alpha));
+    let from = if p.jumped_by != (0, 0) || prev.player.down > 0 {
+        p
+    } else {
+        &prev.player
+    };
+    let mid = sx(lerp(from.x, p.x, alpha));
+    let foot = sy(lerp(from.y, p.y, alpha));
     let d = p.facing as f32;
-    let mid = x + w / 2.0;
     let time = cur.tick as f32 + alpha;
     // 맞은 뒤 잠깐은 깜박여서 무적임을 알린다.
     let ghost = p.invuln > 0 && (cur.tick / 4).is_multiple_of(2);
     let fade = if ghost { 0.45 } else { 1.0 };
-    let body = |k: Color| k.mix(WHITE, flash * 0.8).a(fade);
+    let stone = if p.has(StatusKind::Stone) { 0.75 } else { 0.0 };
+    let moss = status_look(StatusKind::Stone).0;
+    let body = |k: Color| k.mix(moss, stone).mix(WHITE, flash * 0.8).a(fade);
+
+    if p.buff > 0 {
+        for i in 0..5 {
+            let q = (time * 0.025 + i as f32 / 5.0).fract();
+            let ox = (i as f32 * 2.4).sin() * 16.0;
+            s.circle(
+                mid + ox,
+                foot - q * 70.0,
+                5.0 * (1.0 - q),
+                FLAME.a(0.8 * (1.0 - q)),
+            );
+        }
+    }
 
     // 텔레포트 직후 잠깐 떠난 자리와 나온 자리에 불티가 남는다.
-    let since = c.job.teleport.cooldown - p.teleport_cd;
-    if p.teleport_cd > 0 && since < 14 {
+    let since = c.job.moves.teleport.map_or(0, |t| t.cooldown) - p.cd.teleport;
+    if p.cd.teleport > 0 && since < 14 {
         let k = 1.0 - (since as f32 + alpha) / 15.0;
         for i in 0..8 {
             let a = TAU * i as f32 / 8.0;
@@ -510,7 +778,7 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
         }
     }
 
-    let stride = if p.grounded && p.vx.abs() > 60 {
+    let stride = if p.grounded() && p.vx.abs() > gt_core::vel(20) {
         (time * 0.42).sin() * 6.0
     } else {
         0.0
@@ -518,7 +786,7 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
     let boots = body(Color::hex(0x3a_2c_3c));
     s.rect(mid - 9.0 + stride, foot - 9.0, 7.0, 9.0, boots);
     s.rect(mid + 2.0 - stride, foot - 9.0, 7.0, 9.0, boots);
-    let sway = -to_px(p.vx) * 1.6;
+    let sway = (-to_px(p.vx + p.push) * 2.5).clamp(-14.0, 14.0);
     s.poly(
         &[
             [mid - 8.0, foot - 36.0],
@@ -567,15 +835,26 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
     let hand = [mid + d * 6.0, foot - 24.0];
     let mut ang: f32 = -0.75;
     let mut len = 34.0;
-    let mut power = 0.0;
-    if let Some(sw) = p.swing {
-        let k = match sw.kind {
-            SwingKind::Attack => &c.job.attack,
-            SwingKind::Strong => &c.job.strong,
-        };
-        let t = sw.t as f32 + alpha;
+    let mut power: f32 = 0.0;
+    let hit = p.casting(c).and_then(|(k, t)| {
+        k.effects.iter().find_map(|e| match e {
+            Effect::Hit { reach, y, h, .. } => Some((k, t, *reach, *y, *h)),
+            _ => None,
+        })
+    });
+    if let Some((k, t, _)) = p
+        .casting(c)
+        .map(|(k, t)| (k, t, ()))
+        .filter(|_| hit.is_none())
+    {
+        // 때리지 않는 스킬은 등불을 치켜든다.
+        ang = -1.5;
+        power = (t as f32 / k.startup.max(1) as f32).min(1.0);
+    }
+    if let Some((k, t, reach, y, tall)) = hit {
+        let t = t as f32 + alpha;
         let (su, ac) = (k.startup as f32, k.active as f32);
-        let reach = k.reach as f32;
+        let reach = reach as f32;
         if t < su {
             ang = -0.75 - 1.5 * (t / su);
         } else {
@@ -584,9 +863,9 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
             len = 34.0 + 44.0 * (1.0 - (q * 2.0 - 1.0).abs());
             power = (1.0 - (t - su - ac).max(0.0) / k.recovery as f32).clamp(0.0, 1.0);
             // 판정 길이만큼 빛이 닿는다.
-            let cy = foot - k.y as f32 - k.h as f32 / 2.0;
-            let half = k.h as f32 / 2.0;
-            let strong = sw.kind == SwingKind::Strong;
+            let cy = foot - y as f32 - tall as f32 / 2.0;
+            let half = tall as f32 / 2.0;
+            let strong = !k.repeat;
             let col = if strong {
                 Color::hex(0xff_8a_3c)
             } else {
@@ -654,6 +933,36 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
         s.poly(&ring, GLASS.a(0.16 * blink));
         for i in 0..8 {
             s.line(ring[i], ring[(i + 1) % 8], 3.0, GLASS.a(0.9 * blink));
+        }
+    }
+
+    // 머리 위의 상태이상: 이름과 남은 시간
+    let mut y = foot - h - 22.0;
+    for k in StatusKind::ALL.into_iter().filter(|k| p.has(*k)) {
+        let (col, name) = status_look(k);
+        let left = p.status[k as usize] as f32 / 60.0;
+        s.text(
+            mid,
+            y,
+            14.0,
+            Align::Center,
+            col,
+            format!("{name} {left:.1}"),
+        );
+        y -= 17.0;
+    }
+    if p.has(StatusKind::Stone) {
+        let on = (cur.tick / 8).is_multiple_of(2);
+        for (dir, lit) in [(-1.0, on), (1.0, !on)] {
+            let cx = mid + dir * 40.0;
+            s.poly(
+                &[
+                    [cx + dir * 12.0, foot - 28.0],
+                    [cx, foot - 38.0],
+                    [cx, foot - 18.0],
+                ],
+                WHITE.a(if lit { 0.95 } else { 0.35 }),
+            );
         }
     }
 }

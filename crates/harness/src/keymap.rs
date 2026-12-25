@@ -75,22 +75,29 @@ pub const KEYS: [(&str, &str); 68] = [
     ("F8", "F8"),
 ];
 
-const DEFAULT: [(Button, &str); 9] = [
+const DEFAULT: [(Button, &str); Button::COUNT] = [
     (Button::Left, "ArrowLeft"),
     (Button::Right, "ArrowRight"),
+    (Button::Up, "ArrowUp"),
     (Button::Down, "ArrowDown"),
     (Button::Jump, "Space"),
-    (Button::Attack, "KeyA"),
-    (Button::Strong, "KeyE"),
     (Button::Dash, "KeyF"),
     (Button::Teleport, "KeyD"),
+    (Button::Attack, "KeyA"),
+    (Button::Strong, "KeyE"),
     (Button::Shield, "ControlLeft"),
+    (Button::Buff, "KeyW"),
+    (Button::Burst, "KeyQ"),
+    (Button::Bind, "KeyS"),
+    (Button::Phase, "ShiftLeft"),
+    (Button::Potion, "KeyC"),
 ];
 
 pub const fn title(b: Button) -> &'static str {
     match b {
         Button::Left => "왼쪽",
         Button::Right => "오른쪽",
+        Button::Up => "위",
         Button::Down => "아래",
         Button::Jump => "점프",
         Button::Dash => "대시",
@@ -98,6 +105,11 @@ pub const fn title(b: Button) -> &'static str {
         Button::Strong => "강한 공격",
         Button::Shield => "보호막",
         Button::Teleport => "텔레포트",
+        Button::Buff => "극딜 준비",
+        Button::Burst => "극딜기",
+        Button::Bind => "바인드",
+        Button::Phase => "무적기",
+        Button::Potion => "물약",
     }
 }
 

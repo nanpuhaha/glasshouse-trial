@@ -6,6 +6,7 @@ from pathlib import Path
 import gt_env
 import numpy as np
 from fights import Fights, play
+from imitate import load
 
 GOLDEN = Path(__file__).parent.parent / "data" / "golden"
 
@@ -37,10 +38,21 @@ def test_same_seed_and_actions_give_same_batch():
 
 class Still:
     def predict(self, obs, deterministic=True):
-        return np.tile([1] + [0] * (len(gt_env.ACTIONS) - 1), (len(obs), 1)), None
+        return np.tile([1, 1] + [0] * (len(gt_env.ACTIONS) - 2), (len(obs), 1)), None
 
 
 def test_standing_still_loses():
     res, batch = play(Still(), [1, 2, 3])
-    assert all(r["outcome"] == "Dead" for r in res)
-    assert json.loads(batch.replay(0))["outcome"] == "Dead"
+    assert all(r["outcome"] != "Win" for r in res)
+    assert json.loads(batch.replay(0))["outcome"] != "Win"
+
+
+def test_lessons_come_only_from_records_of_these_rules(tmp_path):
+    good = (GOLDEN / "rule-0.json").read_text()
+    (tmp_path / "a.json").write_text(good)
+    (tmp_path / "b.json").write_text(good.replace('"seed":0', '"seed":0', 1)[:-200])
+    texts = load(tmp_path)
+    assert len(texts) == 1
+    obs, acts = gt_env.lessons(texts, 12)
+    assert obs.shape == (len(acts), gt_env.OBS) and len(acts) > 500
+    assert (acts < np.array(gt_env.ACTIONS)).all() and (acts >= 0).all()

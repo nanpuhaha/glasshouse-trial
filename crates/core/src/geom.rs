@@ -1,10 +1,16 @@
 use serde::{Deserialize, Serialize};
 
-/// 1픽셀을 256칸으로 나눈 정수 좌표. y는 위쪽이 양수, 바닥은 0.
-pub const SUB: i32 = 256;
+/// 1픽셀을 3600칸으로 나눈 정수 좌표. 초당 1픽셀이 1틱에 60칸, 초당초당 1픽셀이 1칸이라 나머지가 생기지 않는다.
+/// y는 위쪽이 양수, 바닥은 0.
+pub const SUB: i32 = 3600;
 
 pub const fn px(v: i32) -> i32 {
     v * SUB
+}
+
+/// 초당 픽셀을 1틱에 움직이는 칸으로.
+pub const fn vel(px_per_sec: i32) -> i32 {
+    px_per_sec * (SUB / 60)
 }
 
 /// 왼쪽 아래 모서리와 크기로 적는 사각형.

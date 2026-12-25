@@ -62,7 +62,7 @@ pub fn write(
         }),
     )?;
     let cmd = format!(
-        "cargo gt state --replay {}/replay.json --at {} --until {bad}\n",
+        "cargo gt --data {0}/content.json state --replay {0}/replay.json --at {1} --until {bad}\n",
         dir.display(),
         bad.saturating_sub(1)
     );

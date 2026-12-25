@@ -2,14 +2,14 @@
   "bot": "rule",
   "seeds": "0..200",
   "delay": 12,
-  "data_version": "3b783aeb8537025b",
+  "data_version": "948235a4ad34abda",
   "summary": {
     "broken": 0,
     "fights": 200,
-    "hits_per_fight_x100": 213,
-    "median_win_ticks": 3670,
+    "hits_per_fight_x100": 1,
+    "median_win_ticks": 3871,
     "timeouts": 0,
-    "win_permille": 845,
-    "wins": 169
+    "win_permille": 1000,
+    "wins": 200
   }
 }

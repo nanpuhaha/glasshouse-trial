@@ -2,7 +2,7 @@
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use gt_core::{Event, Outcome, state::SwingKind};
+use gt_core::{Content, Event, Outcome, content::Effect};
 
 const RATE: u32 = 44_100;
 
@@ -13,6 +13,10 @@ pub struct Bank {
     swing: Handle<AudioSource>,
     strong: Handle<AudioSource>,
     clank: Handle<AudioSource>,
+    flare: Handle<AudioSource>,
+    chime: Handle<AudioSource>,
+    snare: Handle<AudioSource>,
+    fall: Handle<AudioSource>,
     ouch: Handle<AudioSource>,
     glass: Handle<AudioSource>,
     cues: Vec<Handle<AudioSource>>,
@@ -88,6 +92,15 @@ pub fn load(mut commands: Commands, mut a: ResMut<Assets<AudioSource>>) {
                 * (-t * 28.0).exp()
                 * 0.20
         })),
+        // 큰불, 버프와 물약, 상태이상과 바인드, 쓰러짐
+        flare: a.add(wav(0.8, |t| {
+            (glide(90.0, 40.0, 0.8, t) * 0.4 + noise(t) * 0.26) * (-t * 3.5).exp()
+        })),
+        chime: a.add(wav(0.5, notes(&[523.0, 784.0, 1_047.0], 0.09))),
+        snare: a.add(wav(0.35, |t| {
+            (glide(700.0, 160.0, 0.35, t) * 0.22 + noise(t) * 0.05) * (-t * 6.0).exp()
+        })),
+        fall: a.add(wav(0.7, notes(&[262.0, 208.0, 156.0], 0.2))),
         ouch: a.add(wav(0.28, |t| {
             (glide(300.0, 90.0, 0.28, t).signum() * 0.18 + noise(t) * 0.10) * (-t * 7.0).exp()
         })),
@@ -95,10 +108,21 @@ pub fn load(mut commands: Commands, mut a: ResMut<Assets<AudioSource>>) {
             (sine(1_320.0, t) + 0.5 * sine(2_790.0, t)) * (-t * 9.0).exp() * 0.24
         })),
         // 패턴마다 다른 두 음. 눈으로 보기 전에 귀로도 구분할 수 있게 한다.
-        cues: [&[392.0f32, 330.0][..], &[262.0, 523.0], &[196.0, 208.0]]
-            .into_iter()
-            .map(|n| a.add(wav(0.36, notes(n, 0.14))))
-            .collect(),
+        cues: [
+            &[392.0f32, 330.0][..],
+            &[262.0, 523.0],
+            &[196.0, 208.0],
+            &[147.0, 147.0],
+            &[659.0, 784.0],
+            &[440.0, 415.0, 440.0],
+            &[330.0, 247.0],
+            &[175.0, 233.0],
+            &[277.0, 262.0, 247.0],
+            &[131.0, 262.0, 131.0, 262.0],
+        ]
+        .into_iter()
+        .map(|n| a.add(wav(0.36, notes(n, 0.14))))
+        .collect(),
         steam: a.add(wav(0.9, |t| {
             noise(t) * (t * 6.0).min(1.0) * (-t * 3.0).exp() * 0.26
         })),
@@ -108,21 +132,29 @@ pub fn load(mut commands: Commands, mut a: ResMut<Assets<AudioSource>>) {
 }
 
 impl Bank {
-    pub fn of(&self, e: &Event) -> Option<&Handle<AudioSource>> {
+    pub fn of(&self, c: &Content, e: &Event) -> Option<&Handle<AudioSource>> {
         Some(match e {
-            Event::Jump => &self.jump,
+            Event::Jump | Event::DoubleJump | Event::UpJump => &self.jump,
             Event::Dash | Event::Teleport => &self.dash,
-            Event::Swing {
-                kind: SwingKind::Attack,
-            } => &self.swing,
-            Event::Swing {
-                kind: SwingKind::Strong,
-            } => &self.strong,
-            Event::ShieldUp | Event::ShieldBlock { .. } => &self.glass,
+            Event::Skill { skill } => {
+                let k = &c.job.skills[*skill as usize];
+                match k.effects.first()? {
+                    Effect::Hit { .. } if k.repeat => &self.swing,
+                    Effect::Hit { .. } if k.gauge > 0 => &self.flare,
+                    Effect::Hit { .. } => &self.strong,
+                    Effect::Shield { .. } | Effect::Invuln { .. } => &self.glass,
+                    Effect::Buff { .. } => &self.chime,
+                    Effect::Bind { .. } => &self.swing,
+                }
+            }
+            Event::Potion | Event::Respawn => &self.chime,
+            Event::ShieldBlock { .. } => &self.glass,
             Event::PlayerHit { .. } => &self.ouch,
+            Event::Status { .. } | Event::Bind { .. } => &self.snare,
+            Event::Down { .. } => &self.fall,
             Event::BossHit { .. } => &self.clank,
             Event::Telegraph { pattern } => self.cues.get(*pattern as usize % self.cues.len())?,
-            Event::Overheat => &self.steam,
+            Event::Overheat | Event::Phase { .. } => &self.steam,
             Event::End {
                 outcome: Outcome::Win,
             } => &self.win,

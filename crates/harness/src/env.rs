@@ -1,7 +1,14 @@
 //! 학습용 묶음 전투. 한 판을 진행하는 길은 화면과 같은 gt_core::step 하나다.
 use std::collections::VecDeque;
 
-use gt_core::{Button, Content, Event, Input, Outcome, State, geom::px, rng::Rng, step};
+use gt_core::{
+    Button, Content, Event, Input, Outcome, State,
+    content::StatusKind,
+    geom::{px, vel},
+    physics,
+    rng::Rng,
+    step,
+};
 
 use crate::{
     Replay, Sight,
@@ -10,13 +17,26 @@ use crate::{
 
 /// 한 번 고른 행동이 이어지는 틱.
 pub const HOLD: usize = 4;
-pub type Action = [i64; 8];
-/// 행동 묶음: 이동(왼쪽, 멈춤, 오른쪽), 아래, 점프, 대시, 공격, 강한 공격, 보호막, 텔레포트
-pub const ACTIONS: Action = [3, 2, 2, 2, 2, 2, 2, 2];
+pub type Action = [i64; 6];
+/// 행동 묶음: 좌우(왼쪽, 멈춤, 오른쪽), 위아래(아래, 없음, 위), 점프, 대시, 텔레포트, 손(없음과 SKILLS 가운데 하나)
+pub const ACTIONS: Action = [3, 3, 2, 2, 2, 1 + SKILLS.len() as i64];
+const SKILLS: [Button; 8] = [
+    Button::Attack,
+    Button::Strong,
+    Button::Shield,
+    Button::Buff,
+    Button::Burst,
+    Button::Bind,
+    Button::Phase,
+    Button::Potion,
+];
+pub const STAY: Action = [1, 1, 0, 0, 0, 0];
 const SLOTS: usize = 10;
+const SLOT: usize = 12;
 const PAST: usize = 3;
-const OWN: usize = 24;
-pub const OBS: usize = OWN + 7 + SLOTS * 9 + PAST * Button::ALL.len();
+const OWN: usize = 27 + 6 + 8 * 2 + StatusKind::COUNT;
+const FOE: usize = 9;
+pub const OBS: usize = OWN + FOE + SLOTS * SLOT + PAST * Button::COUNT;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -55,14 +75,43 @@ pub fn buttons(a: &Action, n: usize) -> Input {
     let tap = n < HOLD / 2;
     on(a[0] == 0, Button::Left);
     on(a[0] == 2, Button::Right);
-    on(a[1] == 1, Button::Down);
-    on(a[2] == 1, Button::Jump);
+    on(a[1] == 0, Button::Down);
+    on(a[1] == 2, Button::Up);
+    on(a[2] == 1 && tap, Button::Jump);
     on(a[3] == 1 && tap, Button::Dash);
-    on(a[4] == 1 && tap, Button::Attack);
-    on(a[5] == 1 && tap, Button::Strong);
-    on(a[6] == 1 && tap, Button::Shield);
-    on(a[7] == 1 && tap, Button::Teleport);
+    on(a[4] == 1 && tap, Button::Teleport);
+    for (k, b) in SKILLS.into_iter().enumerate() {
+        on(a[5] == k as i64 + 1 && (tap || b == Button::Attack), b);
+    }
     i
+}
+
+/// 틱마다 누른 버튼 HOLD개를 가장 가까운 행동 하나로 옮긴다. 사람과 봇의 기록에서 배울 때 쓴다.
+pub fn nearest(prev: Input, window: &[Input]) -> Action {
+    let held = |b: Button| window.iter().filter(|i| i.has(b)).count() * 2 >= window.len().max(1);
+    let mut last = prev;
+    let mut fresh = Input::NONE;
+    for i in window {
+        for b in Button::ALL {
+            if i.has(b) && !last.has(b) {
+                fresh = fresh.with(b);
+            }
+        }
+        last = *i;
+    }
+    let way = |minus: Button, plus: Button| 1 + held(plus) as i64 - held(minus) as i64;
+    let skill = SKILLS
+        .into_iter()
+        .rposition(|b| fresh.has(b) || (b == Button::Attack && held(b)))
+        .map_or(0, |k| k as i64 + 1);
+    [
+        way(Button::Left, Button::Right),
+        way(Button::Down, Button::Up),
+        fresh.has(Button::Jump) as i64,
+        fresh.has(Button::Dash) as i64,
+        fresh.has(Button::Teleport) as i64,
+        skill,
+    ]
 }
 
 impl Env {
@@ -73,7 +122,7 @@ impl Env {
             state,
             seen: VecDeque::from([first]),
             past: VecDeque::from([Input::NONE; PAST]),
-            last: [1, 0, 0, 0, 0, 0, 0, 0],
+            last: STAY,
             rng: Rng::new(noise ^ 0x51AB_77E1_0C0D_E001),
             record,
         }
@@ -103,8 +152,10 @@ impl Env {
         for n in 0..HOLD {
             for e in self.tick(c, l, buttons(&a, n)) {
                 reward += match e {
-                    Event::BossHit { damage } => 10.0 * damage as f32 / c.boss.hp as f32,
-                    Event::PlayerHit { damage, .. } => -4.0 * damage as f32 / c.job.hp as f32,
+                    Event::BossHit { damage, .. } => 10.0 * damage as f32 / c.boss.hp as f32,
+                    Event::PlayerHit { damage, .. } => -4.0 * damage as f32 / c.spec.hp as f32,
+                    Event::Status { .. } => -0.3,
+                    Event::Down { .. } => -2.0,
                     Event::End {
                         outcome: Outcome::Win,
                     } => 5.0,
@@ -126,60 +177,85 @@ impl Env {
         let from = out.len();
         let now = Sight::of(c, &self.state);
         let old = self.seen.front().unwrap_or(&now);
-        let j = &c.job;
+        let (j, m) = (&c.job, &c.job.moves);
         let p = &now.player;
         let b = |v: bool| if v { 1.0 } else { 0.0 };
         let part = |v: i32, max: i32| v as f32 / max.max(1) as f32;
         let wide = px(c.stage.width) as f32;
         let tall = px(c.stage.ceiling) as f32;
-        let mx = now.body.center_x();
-        let (kind, t) = p.swing.map_or((0.0, 0.0), |s| {
-            let d = s.kind.data(c);
-            let k = if s.kind == gt_core::state::SwingKind::Attack {
-                1.0
-            } else {
-                -1.0
-            };
-            (k, part(s.t, d.startup + d.active + d.recovery))
+        let walk = vel(c.physics.walk_speed) as f32;
+        let jump = vel(c.physics.jump_speed) as f32;
+        let mx = p.x;
+        let (skill, t) = p.casting(c).map_or((-1.0, 0.0), |(s, t)| {
+            (
+                part(p.cast.map_or(0, |k| k.skill as i32), 7),
+                part(t, s.total()),
+            )
         });
+        let line = |i: Option<u8>| i.map_or(-1.0, |i| i as f32 / c.stage.lines.len() as f32);
         out.extend([
             mx as f32 / wide * 2.0 - 1.0,
             p.y as f32 / tall * 4.0,
-            p.vx as f32 / j.run_speed as f32,
-            p.vy as f32 / j.jump_speed as f32,
+            p.vx as f32 / walk,
+            p.vy as f32 / jump,
+            p.push as f32 / walk / 3.0,
             p.facing as f32,
-            b(p.grounded),
-            b(p.air_dash),
-            part(p.hp, j.hp),
-            part(p.dash, j.dash.ticks),
-            part(p.dash_cd, j.dash.cooldown),
-            b(p.dash_cd == 0),
-            part(p.invuln, j.hurt_invuln),
-            part(p.shield, j.shield.ticks),
-            part(p.shield_cd, j.shield.cooldown),
-            b(p.shield_cd == 0),
-            kind,
+            b(p.grounded()),
+            line(p.ground),
+            b(p.climb.is_some()),
+            b(p.air_used),
+            part(p.dash, m.dash.map_or(1, |d| d.ticks)),
+            part(p.hp, c.spec.hp),
+            part(p.mp, c.spec.mp),
+            part(p.gauge, j.gauge_max),
+            part(p.lives, c.rules.lives),
+            part(p.down, c.rules.respawn),
+            part(p.invuln, c.rules.hurt_invuln),
+            part(p.shield, 45),
+            part(p.buff, 600),
+            b(p.buff > 0),
+            part(p.status_guard, c.rules.status_guard),
+            p.mash as f32,
+            b(p.cast.is_some()),
+            skill,
             t,
-            part(p.strong_cd, j.strong.cooldown),
-            b(p.strong_cd == 0),
-            part(p.teleport_cd, j.teleport.cooldown),
-            b(p.teleport_cd == 0),
-            part(p.drop, 12),
-            b(p.y > 0 && p.grounded),
+            b(p.can_cancel(c)),
             1.0 - self.state.tick as f32 / c.stage.time_limit as f32,
         ]);
+        for t in [
+            p.cd.down_jump,
+            p.cd.double_jump,
+            p.cd.up_jump,
+            p.cd.teleport,
+            p.cd.dash,
+            p.cd.potion,
+        ] {
+            out.push((t as f32 / 120.0).min(4.0));
+        }
+        for n in 0..8 {
+            let k = j.skills.get(n);
+            let cd = p.skill_cd.get(n).copied().unwrap_or(0);
+            out.push((cd as f32 / 300.0).min(4.0));
+            out.push(b(
+                k.is_some_and(|k| cd == 0 && p.mp >= k.mp && p.gauge >= k.gauge)
+            ));
+        }
+        out.extend(p.status.map(|t| t as f32 / 120.0));
         let rel = |x: i32| ((x - mx) as f32 / px(300) as f32).clamp(-4.0, 4.0);
+        let left = match old.look {
+            Look::Overheat { left } => left,
+            _ => 0,
+        };
         out.extend([
             rel(old.boss.center_x()),
             old.boss.center_x() as f32 / wide * 2.0 - 1.0,
             part(old.boss_hp, c.boss.hp),
             b(old.look == Look::Calm),
             b(old.look == Look::Casting),
-            b(matches!(old.look, Look::Overheat { .. })),
-            match old.look {
-                Look::Overheat { left } => part(left, c.boss.overheat.ticks),
-                _ => 0.0,
-            },
+            b(left > 0),
+            part(left, c.boss.overheat.ticks),
+            old.bound as f32 / 300.0,
+            part(old.phase, c.boss.phases.len() as i32),
         ]);
         // 늦게 본 만큼 앞으로 밀어 지금의 자리를 어림해 준다. 새로 나온 공격은 여전히 늦게 보인다.
         let lag = (now.tick - old.tick) as i32;
@@ -198,12 +274,15 @@ impl Env {
                     rel(h.rect.right()),
                     ((h.rect.y - p.y) as f32 / px(150) as f32).clamp(-4.0, 4.0),
                     ((h.rect.top() - p.y) as f32 / px(150) as f32).clamp(-4.0, 4.0),
-                    h.vx as f32 / 1500.0,
-                    h.vy as f32 / 3500.0,
+                    h.vx as f32 / vel(300) as f32,
+                    h.vy as f32 / vel(800) as f32,
                     h.delay as f32 / 60.0,
                     b(h.delay == 0),
+                    part(h.data(c).damage.amount(c.spec.hp), c.spec.hp),
+                    b(h.data(c).status.is_some()),
+                    h.active as f32 / 60.0,
                 ]),
-                None => out.extend([0.0; 9]),
+                None => out.extend([0.0; SLOT]),
             }
         }
         for i in &self.past {
@@ -264,10 +343,15 @@ impl Batch {
         let mut s = State::new(c, seed);
         // 절반은 다른 자리와 다른 체력에서 시작해 순서를 외우지 못하게 한다.
         if r.below(2) == 0 {
-            s.player.x = px(r.range(0, c.stage.width - c.job.w));
+            s.player.x = px(r.range(c.job.w, c.stage.width - c.job.w));
+            s.player.y = px([0, 90, 160][r.below(3) as usize]);
+            physics::place(c, &mut s.player);
+            s.player.hp = r.range(c.spec.hp / 3, c.spec.hp);
+            s.player.gauge = r.range(0, c.job.gauge_max);
             s.boss.x = px(r.range(c.boss.margin, c.stage.width - c.boss.margin - c.boss.w));
             s.boss.target_x = s.boss.x;
             s.boss.hp = r.range(c.boss.hp / 10, c.boss.hp);
+            s.boss.phase = s.phase_by_hp(c) as u8;
             s.boss.casts = r.range(0, c.boss.overheat.every - 1);
         }
         Env::new(c, s, seed, None)
@@ -313,6 +397,30 @@ impl Batch {
         }
         (rewards, dones)
     }
+}
+
+/// 기록 하나를 (본 것, 한 행동) 짝으로 바꾼다. 사람이나 봇을 흉내 내는 학습에 쓴다.
+/// 입력은 틱마다 그대로 넣으므로 전투는 기록과 똑같이 흘러간다.
+pub fn lesson(c: &Content, l: &Limits, r: &Replay) -> Result<(Vec<f32>, Vec<Action>), String> {
+    let mut e = Env::new(c, r.initial()?, 0, None);
+    let inputs: Vec<Input> = r.iter_inputs().collect();
+    let (mut obs, mut acts) = (Vec::new(), Vec::new());
+    let mut prev = Input::NONE;
+    for w in inputs.chunks_exact(HOLD) {
+        e.observe(c, &mut obs);
+        let a = nearest(prev, w);
+        acts.push(a);
+        for i in w {
+            e.tick(c, l, *i);
+        }
+        e.past.pop_front();
+        e.past.push_back(buttons(&a, 0));
+        prev = w[HOLD - 1];
+        if e.state.outcome.is_some() {
+            break;
+        }
+    }
+    Ok((obs, acts))
 }
 
 #[cfg(test)]
@@ -375,7 +483,7 @@ mod tests {
         .state(&c, 1)
         .unwrap();
         let mut e = Env::new(&c, s, 0, None);
-        let slot = OWN + 7;
+        let slot = OWN + FOE;
         let mut first = None;
         for t in 1..=30 {
             e.tick(&c, &LIMITS, Input::of(&[Button::Right]));
@@ -387,5 +495,27 @@ mod tests {
             }
         }
         assert_eq!(first, Some(1 + LIMITS.delay as i32));
+    }
+
+    /// 행동으로 옮겼다가 다시 버튼으로 바꾸면 같은 행동이 나온다.
+    #[test]
+    fn actions_survive_the_round_trip() {
+        let mut r = Rng::new(3);
+        for _ in 0..500 {
+            let a: Action = ACTIONS.map(|n| r.below(n as u32) as i64);
+            let w: Vec<_> = (0..HOLD).map(|n| buttons(&a, n)).collect();
+            assert_eq!(nearest(Input::NONE, &w), a);
+        }
+    }
+
+    #[test]
+    fn lessons_have_one_action_per_view() {
+        let c = data::builtin().unwrap();
+        let mut b = run::make_bot("rule", 3, 12).unwrap();
+        let (f, r) = run::fight(&c, 3, b.as_mut(), "rule");
+        let (o, a) = lesson(&c, &LIMITS, &r).unwrap();
+        assert_eq!(o.len(), a.len() * OBS);
+        assert_eq!(a.len(), f.ticks as usize / HOLD);
+        assert!(a.iter().any(|a| a[5] == 1) && a.iter().any(|a| a[2] == 1));
     }
 }

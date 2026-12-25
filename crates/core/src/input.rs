@@ -1,31 +1,44 @@
 use serde::{Deserialize, Serialize};
 
 /// 사람, 봇, 학습 환경이 함께 쓰는 유일한 입력 목록.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Button {
     Left,
     Right,
+    Up,
     Down,
     Jump,
     Dash,
+    Teleport,
     Attack,
     Strong,
     Shield,
-    Teleport,
+    Buff,
+    Burst,
+    Bind,
+    Phase,
+    Potion,
 }
 
 impl Button {
-    pub const ALL: [Button; 9] = [
+    pub const COUNT: usize = 15;
+    pub const ALL: [Button; Button::COUNT] = [
         Button::Left,
         Button::Right,
+        Button::Up,
         Button::Down,
         Button::Jump,
         Button::Dash,
+        Button::Teleport,
         Button::Attack,
         Button::Strong,
         Button::Shield,
-        Button::Teleport,
+        Button::Buff,
+        Button::Burst,
+        Button::Bind,
+        Button::Phase,
+        Button::Potion,
     ];
 
     /// 새 입력을 더하면 여기서 컴파일 오류가 난다.
@@ -33,13 +46,19 @@ impl Button {
         match self {
             Button::Left => "left",
             Button::Right => "right",
+            Button::Up => "up",
             Button::Down => "down",
             Button::Jump => "jump",
             Button::Dash => "dash",
+            Button::Teleport => "teleport",
             Button::Attack => "attack",
             Button::Strong => "strong",
             Button::Shield => "shield",
-            Button::Teleport => "teleport",
+            Button::Buff => "buff",
+            Button::Burst => "burst",
+            Button::Bind => "bind",
+            Button::Phase => "phase",
+            Button::Potion => "potion",
         }
     }
 
@@ -66,12 +85,33 @@ impl Input {
     pub const fn with(self, b: Button) -> Self {
         Input(self.0 | b.bit())
     }
+    pub const fn without(self, b: Button) -> Self {
+        Input(self.0 & !b.bit())
+    }
     pub const fn has(self, b: Button) -> bool {
         self.0 & b.bit() != 0
     }
     /// 양쪽을 함께 누르면 제자리에 선다.
     pub const fn dir(self) -> i32 {
         self.has(Button::Right) as i32 - self.has(Button::Left) as i32
+    }
+    pub const fn updown(self) -> i32 {
+        self.has(Button::Up) as i32 - self.has(Button::Down) as i32
+    }
+    /// 좌우를 바꾼 입력
+    pub const fn mirrored(self) -> Self {
+        let both = Button::Left.bit() | Button::Right.bit();
+        let l = if self.has(Button::Right) {
+            Button::Left.bit()
+        } else {
+            0
+        };
+        let r = if self.has(Button::Left) {
+            Button::Right.bit()
+        } else {
+            0
+        };
+        Input(self.0 & !both | l | r)
     }
     /// "right+jump" 형식. 빈 글자나 "none"은 아무것도 누르지 않음.
     pub fn parse(s: &str) -> Result<Self, String> {

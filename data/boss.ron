@@ -1,22 +1,64 @@
+// 길이는 픽셀, 속도는 초당 픽셀, 시간은 틱, 비율은 천분율
 (
     name: "온실지기",
-    hp: 2200,
+    hp: 180000,
+    defense: 300,
     w: 90,
     h: 150,
-    walk_speed: 420,
+    walk_speed: 95,
     margin: 60,
     opening: 90,
-    overheat: (every: 4, ticks: 200, damage_permille: 2000),
+    overheat: (every: 4, ticks: 240, damage: 1600),
     phases: [
-        (hp_permille: 1000, gap: 55, telegraph_permille: 1000, weights: [("water", 3), ("pots", 3), ("vines", 2)]),
-        (hp_permille: 500, gap: 32, telegraph_permille: 750, weights: [("water", 2), ("pots", 3), ("vines", 3)]),
+        (hp: 1000, gap: 60, telegraph: 1000,
+            weights: [("water", 3), ("pots", 3), ("vines", 2), ("roots", 2)]),
+        (hp: 650, gap: 45, telegraph: 900, enter: Some("bell"),
+            weights: [("water", 2), ("pots", 2), ("vines", 2), ("sun", 2), ("pollen", 2), ("sap", 2)]),
+        (hp: 300, gap: 35, telegraph: 800, enter: Some("bell"),
+            weights: [("water", 1), ("pots", 2), ("vines", 2), ("sun", 2), ("roots", 2), ("sap", 1), ("moss", 2), ("smoke", 1)]),
     ],
     patterns: [
-        (id: "water", name: "낮은 물줄기", telegraph: 45, recover: 40, damage: 25,
-            kind: Wave(w: 44, h: 34, speed: 1700)),
-        (id: "pots", name: "화분 낙하", telegraph: 60, recover: 45, damage: 25,
-            kind: Drops(count: 5, w: 100, h: 60, speed: 3600)),
-        (id: "vines", name: "덩굴 벽", telegraph: 70, recover: 70, damage: 35,
-            kind: Wall(w: 40, speed: 1300, gaps: [(0, 90), (55, 130), (110, 120)])),
+        // 바닥을 훑는다. 뛰어넘거나 작업대에 올라간다
+        (id: "water", name: "낮은 물줄기", cast: 45, recover: 45, attacks: [
+            (telegraph: 48, shape: Wave(w: 44, h: 32, speed: 330), damage: Fixed(220), push: (x: 330, y: 220)),
+        ]),
+        // 표시된 칸을 비운다
+        (id: "pots", name: "화분 낙하", cast: 60, recover: 50, attacks: [
+            (telegraph: 66, shape: Drops(count: 4, w: 100, h: 60, speed: 800, aim: true), damage: Percent(250), push: (x: 180, y: 160)),
+        ]),
+        // 틈의 높이에 맞춰 선다
+        (id: "vines", name: "덩굴 벽", cast: 70, recover: 90, attacks: [
+            (telegraph: 84, shape: Wall(w: 36, speed: 250, gaps: [(0, 92), (50, 135), (120, 130)]), damage: Percent(300), push: (x: 420, y: 260)),
+        ]),
+        // 발밑이 갈라지면 벗어난다. 잡히면 뒤이은 화분을 피하기 어렵다
+        (id: "roots", name: "뿌리 덫", cast: 50, recover: 50, attacks: [
+            (telegraph: 54, shape: Zones(count: 1, w: 120, y: 0, h: 26, active: 24, aim: true), damage: Fixed(60), status: Some((Stun, 75))),
+            (at: 40, telegraph: 66, shape: Drops(count: 2, w: 120, h: 60, speed: 800, aim: true), damage: Percent(250), push: (x: 180, y: 160)),
+        ]),
+        // 유리창에 모인 햇살이 칸을 태운다. 두 번째가 첫 번째 자리와 엇갈려 온다
+        (id: "sun", name: "모인 햇살", cast: 70, recover: 60, attacks: [
+            (telegraph: 78, shape: Zones(count: 4, w: 150, y: 0, h: 600, active: 26, aim: true), damage: Percent(350)),
+            (at: 84, telegraph: 78, shape: Zones(count: 3, w: 150, y: 0, h: 600, active: 26, aim: true), damage: Percent(350)),
+        ]),
+        // 낮게 떠 있는 꽃가루. 위로 올라가거나 비켜난다
+        (id: "pollen", name: "졸린 꽃가루", cast: 50, recover: 45, attacks: [
+            (telegraph: 60, shape: Zones(count: 3, w: 170, y: 0, h: 105, active: 80, aim: true), damage: Fixed(40), status: Some((Reverse, 240))),
+        ]),
+        // 끈적한 수액이 바닥을 달린다
+        (id: "sap", name: "끈끈한 수액", cast: 50, recover: 45, attacks: [
+            (telegraph: 54, shape: Wave(w: 60, h: 24, speed: 240), damage: Fixed(80), status: Some((Seal, 300))),
+        ]),
+        // 닿으면 이끼로 굳는다
+        (id: "moss", name: "번지는 이끼", cast: 55, recover: 50, attacks: [
+            (telegraph: 72, shape: Zones(count: 5, w: 110, y: 0, h: 70, active: 40, aim: true), damage: Fixed(80), status: Some((Stone, 180))),
+        ]),
+        // 그을음이 등불을 가린다
+        (id: "smoke", name: "그을음", cast: 45, recover: 40, attacks: [
+            (telegraph: 54, shape: Zones(count: 4, w: 140, y: 0, h: 600, active: 20, aim: true), damage: Fixed(50), status: Some((Dark, 360))),
+        ]),
+        // 단계가 바뀔 때: 온실 전체가 울린다. 유리 덮개가 내려온 자리만 안전하다
+        (id: "bell", name: "큰 태엽 종", cast: 170, recover: 60, attacks: [
+            (telegraph: 210, shape: Safe(count: 2, w: 150, active: 16), damage: Kill),
+        ]),
     ],
 )

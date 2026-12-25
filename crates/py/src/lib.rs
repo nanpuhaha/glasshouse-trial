@@ -119,6 +119,60 @@ fn feed(replay: &str) -> PyResult<String> {
     Ok(e.record.map(|r| r.final_hash).unwrap_or_default())
 }
 
+type Lessons<'py> = (Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<i64>>);
+
+/// 기록들을 (본 것, 한 행동) 배열로 바꾼다.
+#[pyfunction]
+fn lessons<'py>(py: Python<'py>, replays: Vec<String>, delay: usize) -> PyResult<Lessons<'py>> {
+    let c = data::builtin().map_err(bad)?;
+    let l = Limits {
+        delay,
+        slip_permille: 0,
+    };
+    let (mut obs, mut acts) = (Vec::new(), Vec::new());
+    for r in &replays {
+        let r = Replay::parse(r).map_err(bad)?;
+        let (o, a) = env::lesson(&c, &l, &r).map_err(bad)?;
+        obs.extend(o);
+        acts.extend(a.into_iter().flatten());
+    }
+    let n = obs.len() / env::OBS;
+    Ok((
+        Array2::from_shape_vec((n, env::OBS), obs)
+            .map_err(bad)?
+            .into_pyarray(py),
+        Array2::from_shape_vec((n, env::ACTIONS.len()), acts)
+            .map_err(bad)?
+            .into_pyarray(py),
+    ))
+}
+
+/// 시드마다 규칙 봇의 기록(JSON). 네 갈래로 나눠 돈다.
+#[pyfunction]
+fn rule_replays(py: Python<'_>, seeds: Vec<u64>, delay: usize) -> PyResult<Vec<String>> {
+    let c = data::builtin().map_err(bad)?;
+    let one = |s: &u64| -> Result<String, String> {
+        let mut b = run::make_bot("rule", *s, delay)?;
+        let r = run::fight(&c, *s, b.as_mut(), "rule").1;
+        serde_json::to_string(&r).map_err(|e| e.to_string())
+    };
+    let part = seeds.len().div_ceil(4).max(1);
+    py.detach(|| {
+        std::thread::scope(|sc| {
+            let hs: Vec<_> = seeds
+                .chunks(part)
+                .map(|p| sc.spawn(|| p.iter().map(one).collect::<Result<Vec<_>, _>>()))
+                .collect();
+            let mut out = Vec::new();
+            for h in hs {
+                out.extend(h.join().map_err(|_| "봇이 멈춤".to_string())??);
+            }
+            Ok(out)
+        })
+    })
+    .map_err(|e: String| bad(e))
+}
+
 /// 같은 시드에서 규칙 봇이 낸 결과: (이김, 맞은 횟수, 틱)
 #[pyfunction]
 fn rule_bot(seeds: Vec<u64>, delay: usize) -> PyResult<Vec<(bool, u32, u32)>> {
@@ -160,6 +214,8 @@ fn gt_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(feed, m)?)?;
     m.add_function(wrap_pyfunction!(rule_bot, m)?)?;
     m.add_function(wrap_pyfunction!(blind, m)?)?;
+    m.add_function(wrap_pyfunction!(lessons, m)?)?;
+    m.add_function(wrap_pyfunction!(rule_replays, m)?)?;
     m.add("OBS", env::OBS)?;
     m.add("ACTIONS", env::ACTIONS.to_vec())?;
     m.add("HOLD", env::HOLD)?;

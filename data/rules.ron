@@ -1,0 +1,13 @@
+// 시간은 틱(60틱 = 1초), 비율은 천분율
+(
+    lives: 3,               // 데스카운트
+    respawn: 90,
+    respawn_invuln: 150,
+    hurt_invuln: 60,
+    block_invuln: 30,
+    potion: (hp: 500, mp: 500, cooldown: 900),
+    status_guard: 180,
+    stone_mash: 12,
+    dark_radius: 230,
+    min_telegraph: 30,
+)

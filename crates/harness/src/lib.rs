@@ -5,6 +5,7 @@ pub mod diff;
 pub mod env;
 pub mod evidence;
 pub mod keymap;
+pub mod planner;
 pub mod replay;
 pub mod run;
 pub mod scenario;

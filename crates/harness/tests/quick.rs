@@ -16,10 +16,15 @@ fn content() -> Content {
 #[test]
 fn scenarios_pass() {
     let c = content();
+    let mut bad = Vec::new();
     for sc in scenario::load_all(&root().join("data/scenarios")).unwrap() {
-        let (r, _) = scenario::run(&c, &sc).unwrap();
-        assert!(r.ok, "{}: {:?}", r.name, r.failures);
+        match scenario::run(&c, &sc) {
+            Ok((r, ..)) if r.ok => {}
+            Ok((r, ..)) => bad.push(format!("{}: {:?}", r.name, r.failures)),
+            Err(e) => bad.push(e),
+        }
     }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
 
 /// 패턴을 더하면 피하는 시나리오와 맞는 시나리오도 함께 있어야 한다.
@@ -102,7 +107,7 @@ fn sight_hides_rng_and_timers() {
     let mut b = State::new(&c, 999);
     b.boss.mode = gt_core::state::BossMode::Idle { left: 5 };
     b.boss.target_x += 1000;
-    b.boss.forced = Some(1);
+    b.boss.queued = Some(1);
     assert_eq!(gt_harness::Sight::of(&c, &a), gt_harness::Sight::of(&c, &b));
 }
 
@@ -147,7 +152,7 @@ fn snapshot_of_other_version_is_refused() {
 }
 
 fn inputs() -> impl Strategy<Value = Vec<(u16, u32)>> {
-    prop::collection::vec((0u16..512, 1u32..40), 1..80)
+    prop::collection::vec((0u16..1 << gt_core::Button::COUNT, 1u32..40), 1..80)
 }
 
 proptest! {
@@ -182,4 +187,64 @@ proptest! {
             prop_assert_eq!(r, s);
         }
     }
+}
+
+/// 어느 자리에서 시작해도, 등갓과 깜박임 없이 모든 패턴을 피할 길이 있다.
+#[test]
+fn every_pattern_can_be_escaped_from_anywhere() {
+    use gt_harness::{Setup, planner};
+    let c = content();
+    let n: u64 = std::env::var("GT_CASES").map_or(6, |v| v.parse().unwrap_or(6));
+    let jobs: Vec<_> = c
+        .boss
+        .phases
+        .iter()
+        .flat_map(|ph| {
+            let hp = (ph.hp as i64 * c.boss.hp as i64 / 1000) as i32;
+            let ids = ph
+                .weights
+                .iter()
+                .map(|w| w.0.clone())
+                .chain(ph.enter.clone());
+            ids.map(move |id| (hp, id))
+        })
+        .collect();
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|(hp, id)| {
+                let c = &c;
+                sc.spawn(move || {
+                    let mut bad = Vec::new();
+                    for k in 0..n {
+                        let x = 60 + (k * 397 % 1080) as i32;
+                        let y = [0, 62, 132][k as usize % 3];
+                        let boss_x = 60 + (k * 211 % 990) as i32;
+                        let mut s = Setup {
+                            player_x: Some(x),
+                            player_y: Some(y),
+                            boss_x: Some(boss_x),
+                            boss_hp: Some(*hp),
+                            pattern: Some(id.clone()),
+                            wait: Some(1),
+                            ..Default::default()
+                        }
+                        .state(c, k)
+                        .unwrap();
+                        step(c, &mut s, Input::NONE);
+                        // 보고 움직이기까지 0.2초는 가만히 있는다.
+                        for _ in 0..12 {
+                            step(c, &mut s, Input::NONE);
+                        }
+                        if planner::escape(c, &s).is_none() {
+                            bad.push(format!("{id} 체력 {hp} 시드 {k} x {x} y {y} 보스 {boss_x}"));
+                        }
+                    }
+                    bad
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }

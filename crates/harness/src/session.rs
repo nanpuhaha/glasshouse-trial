@@ -15,6 +15,7 @@ pub struct Session {
     pub seed: u64,
     pub watch: Option<Watch>,
     pub drill: Option<Drill>,
+    pub ghost: Option<Ghost>,
     pub last_input: Input,
 }
 
@@ -24,9 +25,38 @@ pub struct Watch {
     pub at: usize,
 }
 
+/// 시범이 하던 전투를 옆에서 그대로 이어 가는 그림자.
+/// 자기 보스와 따로 싸우므로, 내 보스의 체력이나 자리가 달라지면 서로 어긋날 수 있다.
+#[derive(Clone)]
+pub struct Ghost {
+    pub by: String,
+    pub prev: State,
+    pub cur: State,
+    pub last_input: Input,
+    inputs: Vec<Input>,
+    at: usize,
+}
+
+impl Ghost {
+    fn tick(&mut self, c: &Content) {
+        let Some(i) = self.inputs.get(self.at) else {
+            return;
+        };
+        self.at += 1;
+        self.last_input = *i;
+        self.prev.clone_from(&self.cur);
+        step(c, &mut self.cur, *i);
+    }
+
+    pub const fn done(&self) -> bool {
+        self.at >= self.inputs.len()
+    }
+}
+
 /// 구간 반복. 정해 둔 순간으로 되돌아간다.
 pub struct Drill {
     start: State,
+    ghost: Option<Ghost>,
     pub auto: bool,
     pub tries: u32,
     pub clean: u32,
@@ -58,6 +88,7 @@ impl Session {
             seed,
             watch: None,
             drill: None,
+            ghost: None,
             last_input: Input::NONE,
         }
     }
@@ -71,6 +102,7 @@ impl Session {
         self.seed = replay.seed;
         self.set(start);
         self.drill = None;
+        self.ghost = None;
         self.watch = Some(Watch {
             inputs: replay.iter_inputs().collect(),
             replay,
@@ -102,6 +134,9 @@ impl Session {
         self.last_input = input;
         let ev = step(&self.content, &mut self.cur, input);
         if self.watch.is_none() {
+            if let Some(g) = &mut self.ghost {
+                g.tick(&self.content);
+            }
             if live {
                 self.rec.push(input, &self.cur);
                 self.rec.finish(&self.cur);
@@ -138,11 +173,14 @@ impl Session {
         if self.cur.outcome.is_some() {
             return;
         }
-        self.watch = None;
+        if let Some(w) = self.watch.take() {
+            self.ghost = Some(self.shadow(w));
+        }
         let start = self.cur.clone();
         self.rec = Replay::start(&self.content, self.seed, &start, "human");
         self.drill = Some(Drill {
             start,
+            ghost: self.ghost.clone(),
             auto: false,
             tries: 1,
             clean: 0,
@@ -151,12 +189,37 @@ impl Session {
         });
     }
 
+    /// 보던 시범을 지금 순간부터 옆에서 이어 가게 한다.
+    fn shadow(&self, w: Watch) -> Ghost {
+        Ghost {
+            by: w.replay.by,
+            prev: self.cur.clone(),
+            cur: self.cur.clone(),
+            last_input: Input::NONE,
+            inputs: w.inputs,
+            at: w.at,
+        }
+    }
+
+    /// 보던 시범과 같은 판을 처음부터 직접 한다. 시범은 그림자로 함께 달린다.
+    pub fn chase(&mut self) -> Result<(), String> {
+        self.seek(0)?;
+        let Some(w) = self.watch.take() else {
+            return Ok(());
+        };
+        self.ghost = Some(self.shadow(w));
+        self.drill = None;
+        self.rec = Replay::start(&self.content, self.seed, &self.cur, "human");
+        Ok(())
+    }
+
     pub fn rewind(&mut self) {
         let Some(d) = &mut self.drill else { return };
         d.tries += 1;
         d.elapsed = 0;
         d.back_in = None;
         let s = d.start.clone();
+        self.ghost.clone_from(&d.ghost);
         self.rec = Replay::start(&self.content, self.seed, &s, "human");
         self.set(s);
     }
@@ -271,5 +334,37 @@ mod tests {
         }
         assert_eq!(s.drill.as_ref().unwrap().tries, 3);
         assert_eq!((hits, &s.cur), (2, &start));
+    }
+
+    /// 그림자는 시범과 똑같이 끝나고, 내 전투에는 아무 영향도 주지 않는다.
+    #[test]
+    fn ghost_repeats_the_demo_without_touching_my_fight() {
+        let r = bot_fight(9);
+        let c = data::builtin().unwrap();
+        let mut s = Session::play(c.clone(), 1);
+        s.watch(r.clone()).unwrap();
+        s.chase().unwrap();
+        let mut alone = Session::play(c, 9);
+        for _ in 0..r.len() {
+            s.tick(Input::NONE);
+            alone.tick(Input::NONE);
+        }
+        assert_eq!(s.cur, alone.cur);
+        let g = s.ghost.as_ref().unwrap();
+        assert!(g.done());
+        assert_eq!(
+            format!("{:016x}", gt_core::snapshot::hash(&g.cur)),
+            r.final_hash
+        );
+
+        // 구간 연습으로 되돌아가면 그림자도 함께 되돌아간다.
+        s.watch(r).unwrap();
+        s.seek(400).unwrap();
+        s.mark();
+        let before = s.ghost.as_ref().unwrap().cur.clone();
+        (0..50).for_each(|_| drop(s.tick(Input::NONE)));
+        assert_ne!(s.ghost.as_ref().unwrap().cur, before);
+        s.rewind();
+        assert_eq!(s.ghost.as_ref().unwrap().cur, before);
     }
 }

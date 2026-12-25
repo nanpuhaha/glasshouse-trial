@@ -5,7 +5,7 @@ mod hud;
 pub mod raster;
 pub mod shape;
 
-use gt_core::{Content, State, geom::SUB};
+use gt_core::{Button, Content, State, geom::SUB};
 pub use shape::{Align, Color, Scene, Shape};
 
 pub const WIDTH: f32 = 1280.0;
@@ -23,8 +23,8 @@ pub struct Options {
     /// 방금 맞은 쪽을 밝게 그린다(0~1).
     pub boss_flash: f32,
     pub player_flash: f32,
-    /// 스킬 칸에 적을 키 이름: 공격, 강한 공격, 대시, 텔레포트, 보호막
-    pub keys: [String; 5],
+    /// 스킬 칸에 적을 키 이름. 버튼 순서대로
+    pub keys: [String; Button::COUNT],
 }
 
 impl Default for Options {
@@ -35,7 +35,11 @@ impl Default for Options {
             boxes: false,
             boss_flash: 0.0,
             player_flash: 0.0,
-            keys: ["A", "E", "F", "D", "Ctrl"].map(String::from),
+            keys: [
+                "←", "→", "↑", "↓", "Space", "F", "D", "A", "E", "Ctrl", "W", "Q", "S", "Shift",
+                "C",
+            ]
+            .map(String::from),
         }
     }
 }
@@ -58,9 +62,11 @@ pub fn draw(c: &Content, prev: &State, cur: &State, alpha: f32, o: &Options) -> 
     }
     art::stage(&mut s, c);
     art::telegraphs(&mut s, c, cur, alpha);
+    art::covers(&mut s, c, cur);
     art::boss(&mut s, c, prev, cur, alpha, o.boss_flash);
     art::hazards(&mut s, c, cur, alpha);
     art::player(&mut s, c, prev, cur, alpha, o.player_flash);
+    art::dark(&mut s, c, cur);
     if o.boxes {
         hud::boxes(&mut s, c, cur);
     }
@@ -68,4 +74,19 @@ pub fn draw(c: &Content, prev: &State, cur: &State, alpha: f32, o: &Options) -> 
         hud::hud(&mut s, c, cur, &o.keys);
     }
     s
+}
+
+/// 시범의 그림자. 등불잡이만 옅고 푸르게 겹쳐 그린다.
+pub fn ghost(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32) {
+    let from = s.shapes.len();
+    art::player(s, c, prev, cur, alpha, 0.0);
+    let blue = Color::hex(0x7a_c8_ff);
+    for shape in &mut s.shapes[from..] {
+        let (Shape::Poly(_, k)
+        | Shape::Circle(_, _, k)
+        | Shape::Line(_, _, _, k)
+        | Shape::Text { color: k, .. }) = shape;
+        let a = k.0[3];
+        *k = k.mix(blue, 0.65).a(a * 0.42);
+    }
 }

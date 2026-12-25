@@ -1,5 +1,7 @@
 use gt_core::{
     Content, Rect, State,
+    content::StatusKind,
+    geom::px,
     state::{BossMode, Hazard, Player},
 };
 use serde::Serialize;
@@ -9,10 +11,12 @@ use serde::Serialize;
 pub struct Sight {
     pub tick: u32,
     pub player: Player,
-    pub body: Rect,
     pub boss: Rect,
     pub boss_hp: i32,
+    pub phase: i32,
     pub look: Look,
+    /// 묶인 보스 위의 막대로 보인다
+    pub bound: i32,
     pub hazards: Vec<Hazard>,
 }
 
@@ -28,18 +32,28 @@ pub enum Look {
 
 impl Sight {
     pub fn of(c: &Content, s: &State) -> Self {
+        let r = px(c.rules.dark_radius);
+        let dark = s.player.has(StatusKind::Dark);
+        let near =
+            |h: &Hazard| !dark || (h.rect.x < s.player.x + r && h.rect.right() > s.player.x - r);
         Sight {
             tick: s.tick,
             player: s.player.clone(),
-            body: s.player_rect(c),
             boss: s.boss_rect(c),
             boss_hp: s.boss.hp,
+            phase: s.boss.phase as i32,
             look: match s.boss.mode {
                 BossMode::Idle { .. } | BossMode::Recover { .. } => Look::Calm,
                 BossMode::Cast { .. } => Look::Casting,
                 BossMode::Overheat { left } => Look::Overheat { left },
             },
-            hazards: s.hazards.clone(),
+            bound: s.boss.bound,
+            hazards: s
+                .hazards
+                .iter()
+                .filter(|h| h.seen() && near(h))
+                .copied()
+                .collect(),
         }
     }
 
@@ -47,8 +61,30 @@ impl Sight {
     pub fn with_self(mut self, now: &Sight) -> Self {
         self.tick = now.tick;
         self.player = now.player.clone();
-        self.body = now.body;
         self
+    }
+
+    /// 보이는 것만으로 머릿속에 그린 전투. 보스는 가만히 있고, 새 공격은 나오지 않는다고 본다.
+    pub fn imagine(&self, c: &Content, lag: i32) -> State {
+        let mut s = State::new(c, 0);
+        s.tick = self.tick;
+        s.player = self.player.clone();
+        s.boss.x = self.boss.x;
+        s.boss.target_x = self.boss.x;
+        s.boss.hp = self.boss_hp.max(1);
+        s.boss.phase = self.phase as u8;
+        s.boss.bound = 0;
+        s.boss.mode = match self.look {
+            Look::Overheat { left } if left > lag => BossMode::Overheat { left: left - lag },
+            _ => BossMode::Idle { left: 1_000_000 },
+        };
+        s.hazards = self
+            .hazards
+            .iter()
+            .map(|h| ahead(h, lag))
+            .filter(|h| h.active > 0)
+            .collect();
+        s
     }
 }
 
