@@ -233,15 +233,15 @@ fn setting(s: &mut Scene, m: &Keymap, row: usize, waiting: bool, note: &str) {
     s.text(640.0, y + h - 22.0, 16.0, Align::Center, DIM, tip);
 }
 
-/// 직업, 장비 넷, 난이도, 시작
-pub const SETUP_ROWS: usize = 7;
+/// 직업, 장비 넷, 몸놀림, 난이도, 시작
+pub const SETUP_ROWS: usize = 8;
 
 fn setup(s: &mut Scene, g: &Session, row: usize, l: &Loadout, note: &str) {
     let (x, y, w, h) = (290.0, 60.0, 700.0, 520.0);
     s.rect(x, y, w, h, INK.a(0.95));
     s.rect(x, y, w, 4.0, FLAME);
     s.text(640.0, y + 34.0, 26.0, Align::Center, PAPER, "도전 설정");
-    let line = |i: usize| y + 88.0 + i as f32 * 44.0;
+    let line = |i: usize| y + 84.0 + i as f32 * 41.0;
     let Some(kit) = &g.book.kit else {
         s.text(
             640.0,
@@ -253,7 +253,7 @@ fn setup(s: &mut Scene, g: &Session, row: usize, l: &Loadout, note: &str) {
         );
         return;
     };
-    s.rect(x + 24.0, line(row) - 20.0, w - 48.0, 40.0, FLAME.a(0.20));
+    s.rect(x + 24.0, line(row) - 19.0, w - 48.0, 38.0, FLAME.a(0.20));
     let mut rows = Vec::new();
     let job = g.book.jobs.get(l.job as usize);
     let reach = job.map_or("", |j| {
@@ -309,12 +309,18 @@ fn setup(s: &mut Scene, g: &Session, row: usize, l: &Loadout, note: &str) {
                 p.crit_rate / 10,
                 p.cooldown_cut / 10
             ),
-            format!("보스 체력 {}   목숨 {}", c.boss.hp, c.rules.lives),
+            format!(
+                "이동 속도 {}%   점프력 {}%   보스 체력 {}   목숨 {}",
+                p.speed / 10,
+                p.jump / 10,
+                c.boss.hp,
+                c.rules.lives
+            ),
         ];
         for (i, t) in nums.into_iter().enumerate() {
             s.text(
                 640.0,
-                y + 412.0 + i as f32 * 26.0,
+                y + 416.0 + i as f32 * 26.0,
                 17.0,
                 Align::Center,
                 PAPER,

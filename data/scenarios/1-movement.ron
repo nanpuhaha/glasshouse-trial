@@ -1,10 +1,10 @@
 // 보스를 가만히 두고 움직임만 본다. 발판 번호는 data/stage.ron(또는 lines)에 적힌 순서로 0부터 센다.
 [
     // 걷기
-    (name: "걷기 상한은 초당 125", seed: 1, setup: (player_x: 420, wait: 100000),
-        inputs: [(60, "right")], ticks: 60, expect: [EndX(538, 545), EndY(0, 0), NeverFaster(125)]),
+    (name: "이동 속도 100에서 걷기 상한은 초당 150", seed: 1, setup: (player_x: 420, wait: 100000),
+        inputs: [(60, "right")], ticks: 60, expect: [EndX(560, 566), EndY(0, 0), NeverFaster(150)]),
     (name: "손을 떼면 미끄러지다 선다", seed: 1, setup: (player_x: 420, wait: 100000),
-        inputs: [(60, "right")], ticks: 90, expect: [EndX(547, 556), OnLine(0)]),
+        inputs: [(60, "right")], ticks: 90, expect: [EndX(570, 578), OnLine(0)]),
     (name: "왼쪽 화분 상자가 막는다", seed: 1, setup: (player_x: 60, wait: 100000),
         inputs: [(60, "left+dash")], ticks: 60, expect: [EndX(34, 35), EndY(0, 0)]),
     (name: "상자 위에서는 왼쪽 끝까지 간다", seed: 1, setup: (player_x: 20, player_y: 44, wait: 100000),
@@ -15,8 +15,8 @@
     // 점프와 발판
     (name: "점프 높이", seed: 1, setup: (player_x: 600, wait: 100000),
         inputs: [(4, "jump")], ticks: 60, expect: [PeakY(76, 77), EndY(0, 0)]),
-    (name: "누르고 있어도 한 번만 뛴다", seed: 1, setup: (player_x: 600, wait: 100000),
-        inputs: [(80, "jump")], ticks: 80, expect: [EndY(0, 0), PeakY(76, 77)]),
+    (name: "점프를 누르고 있으면 착지할 때마다 뛴다", seed: 1, setup: (player_x: 600, wait: 100000),
+        inputs: [(80, "jump")], ticks: 80, expect: [InAir, PeakY(76, 77)]),
     (name: "착지 직전에 누른 점프를 받아 준다", seed: 1, setup: (player_x: 420, wait: 100000),
         inputs: [(3, "jump"), (6, "none"), (3, "jump"), (26, "none"), (2, "jump")], ticks: 60, expect: [EndY(40, 80)]),
     (name: "올라갈 때는 발판을 지나치고 내려올 때 선다", seed: 1, setup: (player_x: 350, wait: 100000),
@@ -41,9 +41,9 @@
     (name: "평지에서 만나는 비탈은 그냥 지나친다", seed: 1, setup: (player_x: 45, wait: 100000),
         inputs: [(100, "right")], ticks: 100, expect: [EndY(0, 0), OnLine(0)]),
     (name: "비탈은 오를 때 느리다", seed: 1, setup: (player_x: 80, player_y: 20, wait: 100000),
-        inputs: [(40, "right")], ticks: 40, expect: [NeverFaster(100)]),
+        inputs: [(40, "right")], ticks: 40, expect: [NeverFaster(120)]),
     (name: "비탈은 내려갈 때 빠르다", seed: 1, setup: (player_x: 175, player_y: 62, wait: 100000),
-        inputs: [(40, "left")], ticks: 40, expect: [Faster(118), OnLine(1)]),
+        inputs: [(40, "left")], ticks: 40, expect: [Faster(142), OnLine(1)]),
 
     // 아래 점프, 더블 점프, 윗점프
     (name: "아래 점프는 살짝 떠올랐다 내려간다", seed: 1, setup: (player_x: 350, player_y: 62, wait: 100000),

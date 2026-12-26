@@ -1,7 +1,7 @@
 // 속도는 초당 픽셀, 가속은 초당초당 픽셀, 비율은 천분율
 (
     // 사용자가 정한 기본 상수
-    walk_speed: 125,
+    walk_speed: 125,        // 이동 속도가 x%면 이 값의 (x + 20)%로 걷는다
     jump_speed: 555,
     gravity: 2000,
     fall_speed: 670,
@@ -13,6 +13,6 @@
     air_drag: 100,
     push_drag: 1100,
     push_air_drag: 420,
-    climb_speed: 130,
+    climb_speed: 100,       // 걷기와 같은 식. 100%에서 초당 120
     climb_jump: 700,
 )

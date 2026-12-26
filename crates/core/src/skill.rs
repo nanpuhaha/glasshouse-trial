@@ -239,6 +239,15 @@ fn moves(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
         }
     }
 
+    // 점프를 누르고 있으면 착지할 때마다 이어서 뛴다.
+    if input.has(Button::Jump) && !input.has(Button::Down) && p.grounded() {
+        p.vy = physics::jump_speed(c);
+        p.ground = None;
+        p.coyote = 0;
+        p.cast = None;
+        ev.push(Event::Jump);
+    }
+
     if let Some(d) = m.dash
         && wants(p, Button::Dash)
         && p.cd.dash == 0
@@ -297,6 +306,10 @@ fn air_jump(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
         p.facing = input.dir();
     }
     p.push = p.facing * vel(j.forward);
+    if j.forward > 0 {
+        // 나아가는 거리는 걷는 속도와 상관없이 정해진다.
+        p.vx = 0;
+    }
     // 윗점프로 오르던 기세를 더블 점프가 꺾지 않는다.
     p.vy = p.vy.max(vel(j.up));
     p.pass = None;

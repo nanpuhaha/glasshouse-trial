@@ -115,8 +115,18 @@ fn follow(c: &Content, p: &mut Player, to: i32) {
     }
 }
 
+/// 이동 속도 x%일 때 기준 속도의 (x + 20)%로 움직인다. 걷기와 사다리가 같은 식을 쓴다.
+fn paced(c: &Content, base: i32) -> i64 {
+    vel(base) as i64 * (c.spec.speed + 200) as i64 / 1000
+}
+
+/// 밀리는 쪽으로 걸어도 빨라지지 않는다. 걷기는 상한에 모자란 만큼만 보탠다.
+fn spare(limit: i32, push: i32, dir: i32) -> i32 {
+    (limit - (push * dir).max(0)).max(0)
+}
+
 pub fn walk_limit(c: &Content, p: &Player) -> i32 {
-    let base = vel(c.physics.walk_speed) as i64 * c.spec.speed as i64 / 1000;
+    let base = paced(c, c.physics.walk_speed);
     let slow = match p.casting(c) {
         Some((s, _)) if p.grounded() => s.move_permille as i64,
         _ => 1000,
@@ -148,7 +158,7 @@ pub fn advance(c: &Content, p: &mut Player, input: Input) {
         climb(c, p, input);
         return;
     }
-    if p.climb_lock == 0 && p.dash == 0 && p.can_cancel(c) && grab(c, p, input) {
+    if p.dash == 0 && p.can_cancel(c) && grab(c, p, input) {
         return;
     }
 
@@ -177,7 +187,7 @@ pub fn advance(c: &Content, p: &mut Player, input: Input) {
         let dir = input.dir();
         // 오르막에서는 느리고 내리막에서는 빠르다.
         let slant = 1000 - f.walk_slant as i64 * sin * dir as i64 / 1000;
-        let limit = (walk_limit(c, p) as i64 * slant / 1000) as i32;
+        let limit = spare((walk_limit(c, p) as i64 * slant / 1000) as i32, p.push, dir);
         p.vx = if dir == 0 {
             toward(p.vx, 0, f.walk_drag)
         } else if p.vx * dir > limit {
@@ -202,7 +212,8 @@ pub fn advance(c: &Content, p: &mut Player, input: Input) {
     p.vx = if dir == 0 {
         toward(p.vx, 0, f.air_drag)
     } else {
-        toward(p.vx, dir * walk_limit(c, p), f.air_accel)
+        let room = spare(walk_limit(c, p), p.push, dir);
+        toward(p.vx, dir * room, f.air_accel)
     };
     let (x0, y0) = (p.x, p.y);
     let dx = p.vx + p.push;
@@ -266,7 +277,12 @@ fn grab(c: &Content, p: &mut Player, input: Input) -> bool {
     if v == 0 {
         return false;
     }
-    let found = c.stage.climbs.iter().position(|k| {
+    let left = (p.climb_lock > 0).then_some(p.climb_from).flatten();
+    let found = c.stage.climbs.iter().enumerate().position(|(i, k)| {
+        // 방금 놓은 줄은 잠깐 잡지 않지만, 옆의 다른 줄은 바로 잡는다.
+        if left == Some(i as u8) {
+            return false;
+        }
         let near = (p.x - px(k.x)).abs() <= GRAB;
         let inside = if v > 0 {
             p.y >= px(k.bottom) && p.y < px(k.top)
@@ -279,6 +295,7 @@ fn grab(c: &Content, p: &mut Player, input: Input) -> bool {
     let Some(i) = found else { return false };
     let k = &c.stage.climbs[i];
     p.climb = Some(i as u8);
+    p.climb_from = p.climb;
     p.x = px(k.x);
     p.y = p.y.min(px(k.top) - 1);
     (p.vx, p.vy, p.push) = (0, 0, 0);
@@ -293,7 +310,7 @@ fn grab(c: &Content, p: &mut Player, input: Input) -> bool {
 fn climb(c: &Content, p: &mut Player, input: Input) {
     let Some(i) = p.climb else { return };
     let k = &c.stage.climbs[i as usize];
-    p.y += input.updown() * vel(c.physics.climb_speed);
+    p.y += input.updown() * paced(c, c.physics.climb_speed) as i32;
     if p.y >= px(k.top) {
         p.y = px(k.top);
         let here = below(c, p.x, p.y, None).filter(|(_, h)| *h == p.y);

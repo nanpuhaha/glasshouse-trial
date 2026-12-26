@@ -10,7 +10,7 @@
     gauge_max: 100,
     moves: (
         down_jump: (hop: 170, cooldown: 18, reach: 600),
-        double_jump: (forward: 480, up: 300, cooldown: 24),
+        double_jump: (forward: 610, up: 300, cooldown: 24),
         up_jump: (forward: 0, up: 800, cooldown: 75),
         dash: (ticks: 12, speed: 780, cooldown: 60),
     ),

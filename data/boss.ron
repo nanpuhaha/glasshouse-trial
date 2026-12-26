@@ -34,7 +34,7 @@
         ]),
         // 틈의 높이에 맞춰 선다
         (id: "vines", name: "덩굴 벽", cast: 70, recover: 90, attacks: [
-            (telegraph: 84, shape: Wall(w: 36, speed: 250, gaps: [(0, 92), (50, 135), (120, 130)]), damage: Percent(300), push: (x: 420, y: 260)),
+            (telegraph: 84, shape: Wall(w: 36, speed: 250, gaps: [(0, 92), (50, 135), (120, 130)]), damage: Percent(300), push: (x: 420, y: 260), heavy: true),
         ]),
         // 발밑이 갈라지면 벗어난다. 잡히면 뒤이은 화분을 피하기 어렵다
         (id: "roots", name: "뿌리 덫", cast: 50, recover: 50, attacks: [

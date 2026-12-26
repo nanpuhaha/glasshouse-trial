@@ -70,6 +70,11 @@ pub fn builtin() -> Result<Content, String> {
     book()?.fit(&Loadout::default())
 }
 
+/// 장비를 더하지 않은 기본 수치. 시나리오가 이것으로 돈다.
+pub fn plain() -> Result<Content, String> {
+    book()?.fit(&Loadout::PLAIN)
+}
+
 /// 한 화면에 다 들어오는 연습실. 시나리오가 이 방에서 돈다.
 pub fn room() -> Result<Stage, String> {
     parse(
@@ -119,7 +124,7 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
         let l = Loadout {
             job: 1,
-            gear: [1, 2, 3, 1],
+            gear: [1, 2, 3, 1, 3],
             level: 2,
         };
         let disk = load(&dir).unwrap();

@@ -51,6 +51,8 @@ pub struct Player {
     pub pass: Option<u8>,
     pub climb: Option<u8>,
     pub climb_lock: i32,
+    /// 마지막에 잡았던 줄
+    pub climb_from: Option<u8>,
     /// 이번에 떠 있는 동안 더블 점프와 윗점프를 썼는가. 서로 이어서 한 번씩 쓸 수 있다
     pub air_double: bool,
     pub air_up: bool,
@@ -323,6 +325,7 @@ impl Player {
             pass: None,
             climb: None,
             climb_lock: 0,
+            climb_from: None,
             air_double: false,
             air_up: false,
             coyote: 0,

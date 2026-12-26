@@ -7,7 +7,7 @@
     (name: "다른 스킬이 끝나기 전에 눌러도 이어서 시작된다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000),
         inputs: [(2, "strong"), (2, "none"), (110, "hold")], ticks: 116, expect: [BossDamage(4500, 9000)]),
     (name: "풀무질을 하면서 천천히 걷는다", seed: 1, setup: (player_x: 420, boss_x: 900, wait: 100000),
-        inputs: [(10, "hold"), (60, "hold+right")], ticks: 70, expect: [EndX(450, 500), NeverFaster(80)]),
+        inputs: [(10, "hold"), (60, "hold+right")], ticks: 70, expect: [EndX(450, 505), NeverFaster(83)]),
     (name: "풀무질을 하다가도 대시로 빠져나간다", seed: 1, setup: (player_x: 420, boss_x: 900, wait: 100000),
         inputs: [(30, "hold"), (2, "left+hold+dash")], ticks: 50, expect: [EndX(100, 390)]),
     (name: "성냥은 두 개까지 잇달아 던진다", seed: 1, setup: (player_x: 620, boss_x: 760, wait: 100000),

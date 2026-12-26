@@ -146,7 +146,15 @@ fn go(cli: &Cli) -> Result<(Value, bool), String> {
     let c = book.fit(&pick)?;
     match &cli.cmd {
         Cmd::Run(a) => match &a.scenario {
-            Some(p) => run_scenarios(cli, &c, p, a.save.as_deref()),
+            // 시나리오는 장비를 더하지 않은 수치로 적혀 있다.
+            Some(p) => {
+                let plain = if cli.loadout.is_none() {
+                    book.fit(&Loadout::PLAIN)?
+                } else {
+                    c
+                };
+                run_scenarios(cli, &plain, p, a.save.as_deref())
+            }
             None => run_bot(cli, &c, pick, a),
         },
         Cmd::State(a) => state(&book, a),
@@ -168,18 +176,22 @@ fn go(cli: &Cli) -> Result<(Value, bool), String> {
     }
 }
 
-/// "직업,무기,외투,장화,장신구,난이도" 번호
+/// "직업,무기,외투,장화,장신구,난이도" 번호. 뒤에 몸놀림을 더 적을 수 있다
 fn loadout(cli: &Cli) -> Result<Loadout, String> {
     let Some(t) = &cli.loadout else {
         return Ok(Loadout::default());
     };
     let n: Vec<u8> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let (n, fit) = match n[..] {
+        [.., fit] if n.len() == 7 => (&n[..6], fit),
+        _ => (&n[..], Loadout::default().gear[4]),
+    };
     let [job, a, b, c, d, level] = n[..] else {
-        return Err(format!("--loadout은 번호 여섯 개: {t}"));
+        return Err(format!("--loadout은 번호 여섯 개나 일곱 개: {t}"));
     };
     Ok(Loadout {
         job,
-        gear: [a, b, c, d],
+        gear: [a, b, c, d, fit],
         level,
     })
 }

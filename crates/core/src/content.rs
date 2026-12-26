@@ -347,6 +347,8 @@ pub struct Spec {
     pub cooldown_floor: i32,
     /// 맞아도 밀려나지 않을 확률
     pub stance: i32,
+    /// 밀리는 거리가 줄어드는 정도
+    pub grip: i32,
     /// 상태이상 시간이 줄어드는 정도
     pub status_resist: i32,
 }
@@ -453,6 +455,9 @@ pub struct Attack {
     pub damage: Damage,
     #[serde(default)]
     pub push: Push,
+    /// 버티기로 막을 수 없는 밀림
+    #[serde(default)]
+    pub heavy: bool,
     #[serde(default)]
     pub status: Option<(StatusKind, i32)>,
 }
@@ -620,6 +625,7 @@ impl Content {
             "몸 크기, 체력, mp_regen은 1 이상",
         )?;
         ck(p.speed > 0 && p.jump > 0, "speed와 jump는 1 이상")?;
+        ck((0..=900).contains(&p.grip), "grip은 0~900")?;
         ck((1..=1000).contains(&p.mastery), "mastery는 1~1000")?;
         ck((0..=400).contains(&p.attack_speed), "attack_speed는 0~400")?;
         ck(

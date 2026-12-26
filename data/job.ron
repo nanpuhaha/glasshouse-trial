@@ -10,7 +10,7 @@
     // 직업마다 있는 이동기만 적는다. 지우면 그 이동기가 없는 직업이 된다
     moves: (
         down_jump: (hop: 170, cooldown: 18, reach: 600),
-        double_jump: (forward: 430, up: 330, cooldown: 30),
+        double_jump: (forward: 560, up: 330, cooldown: 30),
         up_jump: (forward: 0, up: 760, cooldown: 120),
         teleport: (side: 170, vertical: 190, cooldown: 180),
         dash: (ticks: 10, speed: 760, cooldown: 75),

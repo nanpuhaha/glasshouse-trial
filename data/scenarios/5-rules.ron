@@ -24,7 +24,7 @@
     (name: "보스 몸에 닿으면 아프고 밀려난다", seed: 1, setup: (player_x: 640, boss_x: 700, wait: 100000),
         inputs: [(40, "right")], ticks: 40, expect: [Touched, Hp(880, 880)]),
     (name: "과열된 보스에게는 붙어도 된다", seed: 1, setup: (player_x: 640, boss_x: 700, overheat: Some(300)),
-        inputs: [(60, "right")], ticks: 60, expect: [Hp(1000, 1000), EndX(740, 780)]),
+        inputs: [(60, "right")], ticks: 60, expect: [Hp(1000, 1000), EndX(760, 800)]),
     (name: "묶인 보스에게는 붙어도 된다", seed: 1, setup: (player_x: 640, boss_x: 700, wait: 100000),
         inputs: [(2, "bind"), (30, "none"), (60, "right")], ticks: 92, expect: [Bound(true), Hp(1000, 1000)]),
     (name: "가만히 있으면 보스가 걸어와 몸으로 밀치지 않는다", greenhouse: true, seed: 3, setup: (player_x: 1200, boss_x: 1700, wait: 100000),

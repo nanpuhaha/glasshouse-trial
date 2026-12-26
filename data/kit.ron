@@ -18,13 +18,20 @@
             (name: "낡은 장화", note: "기본"),
             (name: "용수철 장화", note: "점프", add: (jump: 60, speed: 40)),
             (name: "바퀴 장화", note: "이동 속도", add: (speed: 140)),
-            (name: "쇠징 장화", note: "밀려나지 않음", add: (stance: 700)),
+            (name: "쇠징 장화", note: "크게 밀려도 절반만", add: (grip: 500)),
         ]),
         (slot: "장신구", options: [
             (name: "없음", note: "기본"),
             (name: "모래시계", note: "쿨타임 감소", add: (cooldown_cut: 60, cooldown_flat: 60)),
             (name: "말린 꽃잎", note: "버프 시간", add: (buff_time: 300)),
             (name: "물병", note: "MP", add: (mp: 120, stat: 5)),
+        ]),
+        // 익숙한 빠르기를 고른다. 스탠스가 다 차면 크게 밀리는 공격에만 밀린다
+        (slot: "몸놀림", options: [
+            (name: "속도 100", note: "점프력 100, 스탠스 없음"),
+            (name: "속도 140", note: "점프력 123, 스탠스 100%", add: (speed: 400, jump: 230, stance: 1000)),
+            (name: "속도 160", note: "점프력 123, 스탠스 100%", add: (speed: 600, jump: 230, stance: 1000)),
+            (name: "속도 170", note: "점프력 123, 스탠스 100%", add: (speed: 700, jump: 230, stance: 1000)),
         ]),
     ],
     levels: [

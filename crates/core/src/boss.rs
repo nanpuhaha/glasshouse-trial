@@ -361,7 +361,7 @@ pub fn hazards_hit(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
         0 => 1,
         d => d,
     };
-    hurt(c, s, damage, a.push, dir, ev);
+    hurt(c, s, damage, (a.push, a.heavy), dir, ev);
     if let Some((kind, ticks)) = a.status
         && s.player.down == 0
         && skill::afflict(&mut s.player, kind, shorter(c, ticks))
@@ -371,7 +371,14 @@ pub fn hazards_hit(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
 }
 
 /// 체력을 깎고 밀어낸다. 다 떨어지면 쓰러진다.
-fn hurt(c: &Content, s: &mut State, damage: i32, push: Push, dir: i32, ev: &mut Vec<Event>) {
+fn hurt(
+    c: &Content,
+    s: &mut State,
+    damage: i32,
+    (push, heavy): (Push, bool),
+    dir: i32,
+    ev: &mut Vec<Event>,
+) {
     let p = &mut s.player;
     p.hp -= damage;
     p.hits_taken += 1;
@@ -379,8 +386,9 @@ fn hurt(c: &Content, s: &mut State, damage: i32, push: Push, dir: i32, ev: &mut 
         p.cast = None;
         p.dash = 0;
         // 버티면 하던 동작은 끊겨도 제자리에 선다.
-        if (s.dice.below(1000) as i32) >= c.spec.stance {
-            crate::physics::shove(p, dir * vel(push.x), vel(push.y));
+        if heavy || (s.dice.below(1000) as i32) >= c.spec.stance {
+            let x = vel(push.x) * (1000 - c.spec.grip) / 1000;
+            crate::physics::shove(p, dir * x, vel(push.y));
         }
     }
     if p.hp == 0 {
@@ -407,5 +415,5 @@ pub fn touch(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
     let dir = if p.x < body.center_x() { -1 } else { 1 };
     s.player.touch_guard = t.every;
     ev.push(Event::Touch { damage });
-    hurt(c, s, damage, t.push, dir, ev);
+    hurt(c, s, damage, (t.push, false), dir, ev);
 }

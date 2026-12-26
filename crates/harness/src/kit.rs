@@ -50,6 +50,7 @@ pub struct Bonus {
     pub cooldown_flat: i32,
     pub buff_time: i32,
     pub stance: i32,
+    pub grip: i32,
     pub status_resist: i32,
 }
 
@@ -71,7 +72,8 @@ pub struct Level {
 #[serde(deny_unknown_fields)]
 pub struct Loadout {
     pub job: u8,
-    pub gear: [u8; 4],
+    /// 무기, 외투, 장화, 장신구, 몸놀림
+    pub gear: [u8; 5],
     pub level: u8,
 }
 
@@ -79,13 +81,23 @@ impl Default for Loadout {
     fn default() -> Self {
         Loadout {
             job: 0,
-            gear: [0; 4],
+            gear: [0, 0, 0, 0, FIT],
             level: 1,
         }
     }
 }
 
+/// 기본 몸놀림: 이동 속도 160
+const FIT: u8 = 2;
+
 impl Loadout {
+    /// 장비를 아무것도 더하지 않은 몸. 시나리오가 이 수치로 돈다.
+    pub const PLAIN: Loadout = Loadout {
+        job: 0,
+        gear: [0; 5],
+        level: 1,
+    };
+
     /// 저장해 둔 설정. 없거나 읽을 수 없으면 기본 설정이다.
     pub fn load(path: &Path) -> Self {
         std::fs::read_to_string(path)
@@ -156,8 +168,9 @@ impl Book {
             self.jobs.get(l.job as usize).map_or("?", |j| &j.name),
             kit.levels.get(l.level as usize).map_or("?", |v| &v.name),
         ];
-        for (slot, n) in kit.gear.iter().zip(l.gear) {
-            if n > 0
+        let usual = Loadout::default().gear;
+        for ((slot, n), u) in kit.gear.iter().zip(l.gear).zip(usual) {
+            if n != u
                 && let Some(g) = slot.options.get(n as usize)
             {
                 s.push(&g.name);
@@ -196,6 +209,7 @@ fn wear(s: &mut Spec, b: &Bonus) {
     s.cooldown_flat += b.cooldown_flat;
     s.buff_time += b.buff_time;
     s.stance = (s.stance + b.stance).min(1000);
+    s.grip += b.grip;
     s.status_resist += b.status_resist;
     // 최종 데미지와 방어 무시는 더하지 않고 차례로 곱한다.
     if b.final_damage != 0 {
@@ -251,7 +265,7 @@ mod tests {
         let kit = b.kit.clone().unwrap();
         for job in 0..b.jobs.len() as u8 {
             for level in 0..kit.levels.len() as u8 {
-                for slot in 0..4 {
+                for slot in 0..5 {
                     for n in 0..kit.gear[slot].options.len() as u8 {
                         let mut l = Loadout {
                             job,
@@ -273,14 +287,15 @@ mod tests {
         let hard = b
             .fit(&Loadout {
                 job: 1,
-                gear: [1, 1, 3, 1],
+                gear: [1, 1, 3, 1, 0],
                 level: 3,
             })
             .unwrap();
         assert_eq!(hard.job.name, "새총지기");
         assert_eq!(hard.spec.attack, plain.spec.attack + 14);
         assert_eq!(hard.spec.hp, plain.spec.hp + 300);
-        assert_eq!(hard.spec.stance, 700);
+        assert_eq!((hard.spec.stance, hard.spec.grip), (0, 500));
+        assert_eq!((plain.spec.speed, plain.spec.stance), (1600, 1000));
         assert_eq!(hard.rules.lives, 1);
         assert!(hard.boss.hp > plain.boss.hp);
         assert_ne!(data::version(&hard), data::version(&plain));
@@ -296,7 +311,7 @@ mod tests {
             b.turn(&mut l, 1, 1);
         }
         assert_eq!(l.gear[0], 0);
-        b.turn(&mut l, 5, 1);
+        b.turn(&mut l, 6, 1);
         assert_eq!(l.level, 2);
     }
 }

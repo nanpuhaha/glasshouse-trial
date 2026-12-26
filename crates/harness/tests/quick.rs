@@ -15,7 +15,7 @@ fn content() -> Content {
 
 #[test]
 fn scenarios_pass() {
-    let c = content();
+    let c = data::plain().unwrap();
     let mut bad = Vec::new();
     for sc in scenario::load_all(&root().join("data/scenarios")).unwrap() {
         match scenario::run(&c, &sc) {
@@ -207,11 +207,19 @@ fn every_pattern_can_be_escaped_from_anywhere() {
     let book = data::book().unwrap();
     let n: u64 = std::env::var("GT_CASES").map_or(3, |v| v.parse().unwrap_or(3));
     let mut jobs = Vec::new();
-    for (job, level) in [(0, 1), (0, 3), (1, 1), (1, 3)] {
+    // 가장 느린 몸놀림과 기본 몸놀림 모두에서 피할 수 있어야 한다.
+    for (job, level, fit) in [
+        (0, 1, 0),
+        (0, 3, 0),
+        (1, 1, 0),
+        (1, 3, 0),
+        (0, 3, 2),
+        (1, 3, 2),
+    ] {
         let l = Loadout {
             job,
             level,
-            ..Default::default()
+            gear: [0, 0, 0, 0, fit],
         };
         let c = std::sync::Arc::new(book.fit(&l).unwrap());
         for ph in &c.boss.phases {
@@ -336,7 +344,7 @@ fn a_bind_on_cooldown_always_lands() {
         for charm in 0..charms {
             let l = Loadout {
                 job,
-                gear: [0, 0, 0, charm],
+                gear: [0, 0, 0, charm, 2],
                 level: 0,
             };
             let mut c = book.fit(&l).unwrap();

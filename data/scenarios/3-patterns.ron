@@ -48,7 +48,7 @@
         inputs: [], ticks: 90, expect: [HitBy("smoke"), Status(Dark)]),
 
     (name: "태엽 종: 유리 덮개 아래로 간다", seed: 3, setup: (player_x: 600, boss_x: 900, pattern: Some("bell"), wait: 1),
-        inputs: [(60, "right")], ticks: 250, expect: [Saw("bell"), NotHit]),
+        inputs: [(50, "right")], ticks: 250, expect: [Saw("bell"), NotHit]),
     (name: "태엽 종: 덮개 밖이면 쓰러진다", seed: 1, setup: (player_x: 600, boss_x: 900, pattern: Some("bell"), wait: 1),
         inputs: [], ticks: 250, expect: [HitBy("bell"), Down]),
     (name: "태엽 종: 등갓으로는 막지 못한다", seed: 1, setup: (player_x: 600, boss_x: 900, pattern: Some("bell"), wait: 1),

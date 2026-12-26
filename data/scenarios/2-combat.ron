@@ -60,7 +60,7 @@
     (name: "기절하면 움직이지 못한다", seed: 1, setup: (player_x: 420, wait: 100000, status: [(Stun, 60)]),
         inputs: [(50, "right")], ticks: 50, expect: [EndX(420, 420)]),
     (name: "반전되면 거꾸로 걷는다", seed: 1, setup: (player_x: 500, wait: 100000, status: [(Reverse, 200)]),
-        inputs: [(60, "right")], ticks: 60, expect: [EndX(375, 385)]),
+        inputs: [(60, "right")], ticks: 60, expect: [EndX(352, 360)]),
     (name: "봉인되면 스킬이 나가지 않는다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000, status: [(Seal, 200)]),
         inputs: [(2, "strong"), (30, "none"), (2, "phase")], ticks: 80, expect: [BossDamage(0, 0), Mp(300, 300)]),
     (name: "봉인되어도 기본 공격은 나간다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000, status: [(Seal, 200)]),
@@ -71,5 +71,5 @@
         inputs: [(100, "none"), (60, "right")], ticks: 160, expect: [EndX(420, 420)]),
     (name: "돌이 되면 좌우를 번갈아 눌러 빨리 푼다", seed: 1, setup: (player_x: 420, wait: 100000, status: [(Stone, 180)]),
         inputs: [(4, "right"), (4, "left"), (4, "right"), (4, "left"), (4, "right"), (4, "left"), (4, "right"), (4, "left"),
-            (4, "right"), (4, "left"), (4, "right"), (4, "left"), (90, "right")], ticks: 140, expect: [EndX(500, 620)]),
+            (4, "right"), (4, "left"), (4, "right"), (4, "left"), (90, "right")], ticks: 140, expect: [EndX(500, 640)]),
 ]

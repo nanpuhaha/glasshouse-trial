@@ -43,6 +43,7 @@ mod tests {
             mp_regen: 1,
             attack_speed: 0,
             speed: 1000,
+            grip: 0,
             jump: 1000,
             attack: 100,
             stat: 100,
