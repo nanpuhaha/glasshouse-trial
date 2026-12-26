@@ -1,12 +1,15 @@
 name: quick
+# main은 play.yml이 이 검사를 불러 돌리고, 통과해야 릴리스한다.
 on:
   push:
+    branches-ignore: [main]
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: quick-${{ github.ref }}
-  cancel-in-progress: true
+  group: quick-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   check:
     strategy:

@@ -8,14 +8,16 @@
 
 ## 해 보기
 
-Rust가 설치된 컴퓨터(Windows, macOS, Linux)에서:
+[최신 빌드](https://github.com/nanpuhaha/glasshouse-trial/releases/latest)에서 Windows, macOS(Apple Silicon), Ubuntu용 파일을 받는다. main에 푸시할 때마다 검사를 통과한 빌드로 저절로 바뀐다. 켜는 방법은 [여기](docs/받은-게임-켜기.md)에 있다.
+
+직접 빌드하려면 Rust가 설치된 컴퓨터에서:
 
 ```
 cd crates/play
 cargo run --release
 ```
 
-첫 빌드는 몇 분 걸린다. 자동 빌드된 실행 파일은 Actions의 `play` 실행 결과에 있다.
+첫 빌드는 몇 분 걸린다.
 
 | 키 | 동작 | 키 | 동작 |
 | --- | --- | --- | --- |

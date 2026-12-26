@@ -1,40 +1,84 @@
 name: play
-# 직접 해 볼 수 있는 실행 파일을 만든다. 무거워서 main과 수동 실행에서만 돈다.
+# main에 푸시할 때마다 검사하고, 세 운영체제용 게임을 만들어 ci-build 릴리스를 새것으로 바꾼다.
+# 수동으로 돌리면 실행 파일까지만 만들고 릴리스는 건드리지 않는다.
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "data/**", "assets/**", ".github/workflows/play.yml"]
   workflow_dispatch:
 permissions:
   contents: read
+# 돌고 있는 릴리스를 끊지 않는다. 연달아 푸시하면 기다리는 것 가운데 마지막만 남는다.
 concurrency:
   group: play-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
+  test:
+    uses: ./.github/workflows/quick.yml
+
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, bin: gt-play.exe }
-          - { os: macos-latest, bin: gt-play }
-          - { os: ubuntu-latest, bin: gt-play }
+          - { os: windows-latest, name: windows-x64, bin: gt-play.exe }
+          - { os: macos-latest, name: macos-arm64, bin: gt-play }
+          - { os: ubuntu-latest, name: ubuntu-x64, bin: gt-play }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
       run:
-        working-directory: crates/play
+        shell: bash
+    env:
+      # 윈도우에서 따로 설치할 것이 없도록 C 런타임을 실행 파일에 넣는다.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v7
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb
       - run: cargo build --release --locked
-      - if: runner.os == 'Linux'
-        name: 화면이 뜨는지 확인
-        run: xvfb-run -a -s "-screen 0 1280x720x24" ./target/release/gt-play --replay ../../data/golden/rule-1.json --at 700 --shot shot.png
+        working-directory: crates/play
+      - name: 압축하기
+        run: python3 scripts/package.py ${{ matrix.name }} crates/play/target/release/${{ matrix.bin }} dist ${{ github.run_number }}
+      - name: 압축을 푼 게임이 켜지는지 확인
+        run: |
+          mkdir try && cd try
+          case "$RUNNER_OS" in
+            Windows) 7z x -y ../dist/*.zip > /dev/null ;;
+            *) tar xzf ../dist/*.tar.gz ;;
+          esac
+          run=./glasshouse-trial/${{ matrix.bin }}
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a -s '-screen 0 1280x720x24' $run"; fi
+          eval "$run --replay ../data/golden/rule-1.json --at 700 --shot ../shot.png"
+          test -s ../shot.png
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shot-${{ matrix.name }}
+          path: shot.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         with:
-          name: gt-play-${{ matrix.os }}
-          path: |
-            crates/play/target/release/${{ matrix.bin }}
-            crates/play/shot.png
+          name: game-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # 검사와 세 운영체제가 모두 성공해야 한다.
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: game-*
+          path: dist
+          merge-multiple: true
+      - run: python3 scripts/release.py dist
