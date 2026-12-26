@@ -1,7 +1,7 @@
 //! 플레이 화면의 진행. 직접 하기, 기록 보기, 구간 반복을 다룬다. 그리기와 키보드는 모른다.
 use gt_core::{Content, Event, Input, State, step};
 
-use crate::{Book, Loadout, replay::Replay};
+use crate::{Book, Loadout, Tally, replay::Replay};
 
 /// 구간 하나의 길이. 이만큼 맞지 않고 버티면 성공으로 센다.
 pub const LOOP_TICKS: u32 = 360;
@@ -20,6 +20,8 @@ pub struct Session {
     pub drill: Option<Drill>,
     pub ghost: Option<Ghost>,
     pub last_input: Input,
+    /// 지금 판의 전투 분석
+    pub tally: Tally,
 }
 
 pub struct Watch {
@@ -103,6 +105,7 @@ impl Session {
             prev: cur.clone(),
             cur,
             rec,
+            tally: Tally::new(&content),
             content,
             seed,
             watch: None,
@@ -129,6 +132,7 @@ impl Session {
         self.loadout = replay.loadout;
         self.seed = replay.seed;
         self.set(start);
+        self.tally = Tally::new(&self.content);
         self.drill = None;
         self.ghost = None;
         self.watch = Some(Watch {
@@ -161,6 +165,9 @@ impl Session {
         self.prev.clone_from(&self.cur);
         self.last_input = input;
         let ev = step(&self.content, &mut self.cur, input);
+        if live {
+            self.tally.add(&self.cur, &ev);
+        }
         if self.watch.is_none() {
             if let Some(g) = &mut self.ghost {
                 g.tick(&self.content);
@@ -206,6 +213,7 @@ impl Session {
         }
         let start = self.cur.clone();
         self.rec = Replay::start(&self.content, self.seed, &start, "human").with(self.loadout);
+        self.tally = Tally::new(&self.content);
         self.drill = Some(Drill {
             start,
             ghost: self.ghost.clone(),
@@ -249,6 +257,7 @@ impl Session {
         let s = d.start.clone();
         self.ghost.clone_from(&d.ghost);
         self.rec = Replay::start(&self.content, self.seed, &s, "human").with(self.loadout);
+        self.tally = Tally::new(&self.content);
         self.set(s);
     }
 
@@ -272,14 +281,17 @@ impl Session {
         let mut s = w.replay.initial()?;
         let mut prev = s.clone();
         let mut last = Input::NONE;
+        let mut tally = Tally::new(&self.content);
         for i in &w.inputs[..w.at] {
             prev.clone_from(&s);
-            step(&self.content, &mut s, *i);
+            let ev = step(&self.content, &mut s, *i);
+            tally.add(&s, &ev);
             last = *i;
         }
         self.prev = prev;
         self.cur = s;
         self.last_input = last;
+        self.tally = tally;
         Ok(())
     }
 }
@@ -330,6 +342,7 @@ mod tests {
         assert_eq!(s.cur, r.state_at(&c, 500).unwrap());
         s.seek(200).unwrap();
         assert_eq!(s.cur, r.state_at(&c, 200).unwrap());
+        assert_eq!(s.tally.ticks, 200, "되감으면 분석도 되감긴다");
         s.mark();
         assert!(s.watch.is_none());
         for _ in 0..60 {

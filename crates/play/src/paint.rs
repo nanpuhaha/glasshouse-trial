@@ -169,6 +169,7 @@ pub fn paint(
         keys: &g.keys,
         setting: g.setting,
         setup: g.setup,
+        review: g.review,
         lab: g.lab.open.then_some(&g.lab),
         note: &g.note,
     };

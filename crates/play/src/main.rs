@@ -81,6 +81,8 @@ struct Game {
     /// 내가 고른 도전 설정. 시범을 보면 화면의 설정이 잠깐 바뀌므로 따로 둔다.
     mine: Loadout,
     setup: Option<(usize, Loadout)>,
+    /// 전투 분석 창
+    review: bool,
     lab: Lab,
 }
 
@@ -119,7 +121,7 @@ const CODES: [(&str, KeyCode); keymap::KEYS.len()] = {
         Backquote Insert Delete Home End PageUp PageDown KeyA KeyC KeyD KeyE KeyF KeyG KeyI KeyJ
         KeyL KeyO KeyQ KeyS KeyU KeyV KeyW KeyX KeyY KeyZ Digit4 Digit5 Digit6 Digit7 Digit8 Digit9
         Digit0 Numpad0 Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6 Numpad7 Numpad8 Numpad9
-        F4 F5 F6 F7 F8
+        F5 F6 F7 F8
     }
 };
 
@@ -184,6 +186,7 @@ fn main() -> Result<(), String> {
         cam: gt_view::aim(&s.content, &s.prev, &s.cur, 1.0),
         mine,
         setup: None,
+        review: false,
         lab: Lab::default(),
         help: args.replay.is_none() && args.shot.is_none(),
         paused: args.shot.is_some(),
@@ -309,7 +312,7 @@ impl Game {
 
     /// 창이 덮고 있어 전투가 멈춰 있는가
     const fn covered(&self) -> bool {
-        self.help || self.setting.is_some() || self.setup.is_some() || self.lab.open
+        self.help || self.setting.is_some() || self.setup.is_some() || self.lab.open || self.review
     }
 
     /// 카메라를 목표 쪽으로 부드럽게 옮긴다. 새 판처럼 멀리 바뀌면 바로 맞춘다.
@@ -365,6 +368,18 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
     }
     if g.lab.open {
         experiments(&keys, &mut g);
+        return;
+    }
+    if g.review {
+        if hit(KeyCode::F4) || hit(KeyCode::Escape) || hit(KeyCode::Enter) {
+            g.review = false;
+            g.tapped = Input::NONE;
+        }
+        return;
+    }
+    if hit(KeyCode::F4) {
+        g.review = true;
+        g.help = false;
         return;
     }
     if hit(KeyCode::F2) {
@@ -657,7 +672,7 @@ fn play(
         g.tapped = Input::NONE;
         for e in g.s.tick(input) {
             match e {
-                Hit::BossHit { damage, crits } => {
+                Hit::BossHit { damage, crits, .. } => {
                     g.boss_flash = 1.0;
                     let r = g.s.cur.boss_rect(&g.s.content);
                     g.pop(r.center_x(), r.top(), format!("{damage}"), crits > 1);
@@ -668,6 +683,10 @@ fn play(
                     g.pop(r.center_x(), r.top(), format!("-{damage}"), false);
                 }
                 Hit::End { .. } => g.keep(),
+                Hit::Bind { ok: false } => {
+                    let r = g.s.cur.boss_rect(&g.s.content);
+                    g.pop(r.center_x(), r.top(), "묶기 저항".into(), false);
+                }
                 _ => {}
             }
             if !g.mute

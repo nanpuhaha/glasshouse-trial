@@ -17,7 +17,7 @@ pub enum Event {
     Status { kind: StatusKind },
     Down { lives: i32 },
     Respawn,
-    BossHit { damage: i32, crits: u8 },
+    BossHit { skill: u8, damage: i32, crits: u8 },
     Bind { ok: bool },
     Telegraph { pattern: u8 },
     Overheat,

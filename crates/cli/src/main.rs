@@ -39,6 +39,8 @@ enum Cmd {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
     },
+    /// 기록 한 판에서 무엇으로 때리고 무엇에 맞았는지 센다
+    Tally { replay: PathBuf },
     /// 전략이 다른 봇들을 같은 시드에서 견줘 순위를 매긴다
     Lab {
         #[arg(long, default_value = "0..40")]
@@ -149,6 +151,7 @@ fn go(cli: &Cli) -> Result<(Value, bool), String> {
         },
         Cmd::State(a) => state(&book, a),
         Cmd::Replay { paths } => replay(cli, &book, paths),
+        Cmd::Tally { replay } => count(&book, replay),
         Cmd::Shot(a) => shot(&book, a),
         Cmd::Lab {
             seeds: s,
@@ -179,6 +182,28 @@ fn loadout(cli: &Cli) -> Result<Loadout, String> {
         gear: [a, b, c, d],
         level,
     })
+}
+
+fn count(book: &Book, path: &Path) -> Result<(Value, bool), String> {
+    let r = Replay::load(path)?;
+    let c = book.fit(&r.loadout)?;
+    let t = gt_harness::tally::of(&c, &r)?;
+    let skills: Vec<_> = t
+        .best_skills()
+        .into_iter()
+        .map(|(i, d)| json!({"id": c.job.skills[i].id, "record": d}))
+        .collect();
+    let patterns: Vec<_> = t
+        .worst_patterns()
+        .into_iter()
+        .map(|(i, f)| json!({"id": c.boss.patterns[i].id, "record": f}))
+        .collect();
+    let v = json!({
+        "ticks": t.ticks, "damage": t.total, "skills": skills, "patterns": patterns,
+        "buffed_permille": gt_harness::Tally::permille(t.buffed, t.total),
+        "open_permille": gt_harness::Tally::permille(t.open, t.total),
+    });
+    Ok((v, true))
 }
 
 fn compare(

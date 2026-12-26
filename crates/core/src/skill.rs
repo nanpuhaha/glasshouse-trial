@@ -325,6 +325,7 @@ fn trigger(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
         let damage = sum.min(s.boss.hp as i64) as i32;
         s.boss.hp -= damage;
         ev.push(Event::BossHit {
+            skill: k.skill,
             damage: sum.min(i32::MAX as i64) as i32,
             crits,
         });

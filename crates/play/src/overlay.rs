@@ -1,6 +1,6 @@
 //! 게임 위에 겹치는 안내, 입력 표시, 결과.
 use gt_core::{Button, Input, Outcome, TICKS_PER_SEC};
-use gt_harness::{Keymap, Loadout, Session, keymap};
+use gt_harness::{Keymap, Loadout, Session, Tally, keymap};
 use gt_view::{Align, Color, Scene};
 
 use crate::{LAB_FIGHTS, Lab};
@@ -19,6 +19,7 @@ pub struct Look<'a> {
     pub setting: Option<(usize, bool)>,
     /// 도전 설정 화면: (고른 줄, 고르는 중인 값)
     pub setup: Option<(usize, Loadout)>,
+    pub review: bool,
     pub lab: Option<&'a Lab>,
     pub note: &'a str,
 }
@@ -37,13 +38,21 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
         lab_panel(s, g, lab, l.note);
         return;
     }
+    if l.review {
+        s.rect(230.0, 50.0, 820.0, 540.0, INK.a(0.95));
+        s.rect(230.0, 50.0, 820.0, 4.0, FLAME);
+        s.text(640.0, 82.0, 26.0, Align::Center, PAPER, "전투 분석");
+        analysis(s, g, 116.0);
+        s.text(640.0, 566.0, 16.0, Align::Center, DIM, "Esc 닫기");
+        return;
+    }
     if l.help {
         help(s, l.keys);
         return;
     }
-    pressed(s, 98.0, "나", g.last_input, FLAME);
+    pressed(s, 106.0, "나", g.last_input, FLAME);
     if let Some(gh) = g.ghost.as_ref().filter(|x| !x.done()) {
-        pressed(s, 124.0, "시범", gh.last_input, Color::hex(0x7a_c8_ff));
+        pressed(s, 131.0, "시범", gh.last_input, Color::hex(0x7a_c8_ff));
     }
 
     let mode = match (&g.watch, &g.drill) {
@@ -113,15 +122,17 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
             g.cur.player.hits_taken,
             g.cur.boss.hp
         );
-        panel(
-            s,
-            title,
-            &[
-                &sum,
-                "R: 같은 판 다시    N: 새로운 판    F2: 도전 설정",
-                "B: 같은 판을 규칙 봇이 하는 것 보기",
-            ],
-        );
+        s.rect(230.0, 40.0, 820.0, 560.0, INK.a(0.93));
+        s.rect(230.0, 40.0, 820.0, 4.0, FLAME);
+        s.text(640.0, 74.0, 28.0, Align::Center, PAPER, title);
+        s.text(640.0, 106.0, 18.0, Align::Center, PAPER, sum);
+        analysis(s, g, 138.0);
+        for (y, t) in [
+            (554.0, "R 같은 판 다시    N 새로운 판    F2 도전 설정"),
+            (580.0, "B 같은 판을 규칙 봇이 하는 것 보기"),
+        ] {
+            s.text(640.0, y, 16.0, Align::Center, DIM, t);
+        }
     } else if l.paused {
         panel(
             s,
@@ -129,7 +140,8 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
             &[
                 "P: 이어 하기    마침표: 한 틱씩",
                 "1: 여기를 구간 시작으로",
-                "F1: 조작 방법    F2: 도전 설정    F3: 전략 실험실",
+                "F1: 조작 방법    F2: 도전 설정",
+                "F3: 전략 실험실    F4: 전투 분석",
             ],
         );
     }
@@ -395,6 +407,81 @@ fn lab_panel(s: &mut Scene, g: &Session, lab: &Lab, note: &str) {
     s.text(640.0, y + h - 24.0, 16.0, Align::Center, DIM, tip);
 }
 
+/// 왼쪽은 준 피해, 오른쪽은 맞은 공격. top부터 400픽셀쯤 쓴다.
+fn analysis(s: &mut Scene, g: &Session, top: f32) {
+    let (c, t) = (&g.content, &g.tally);
+    let red = Color::hex(0xff_8a_6a);
+    let sec = secs(t.ticks as usize).max(0.1);
+    let (l, r, w) = (260.0, 670.0, 350.0);
+
+    let head = format!("준 피해 {}   1초에 {:.0}", t.total, t.total as f32 / sec);
+    s.text(l, top + 8.0, 18.0, Align::Left, FLAME, head);
+    let best = t.best_skills();
+    let most = best.first().map_or(1, |x| x.1.damage);
+    for (n, (i, d)) in best.iter().take(8).enumerate() {
+        let y = top + 40.0 + n as f32 * 34.0;
+        let k = &c.job.skills[*i];
+        s.rect(l, y + 9.0, w, 5.0, PAPER.a(0.10));
+        s.rect(l, y + 9.0, w * d.damage as f32 / most as f32, 5.0, FLAME);
+        s.text(l, y - 2.0, 16.0, Align::Left, PAPER, &k.name);
+        let used = format!("{}번 써서 {}번 닿음", d.uses, d.hits);
+        s.text(l + w - 58.0, y - 2.0, 13.0, Align::Right, DIM, used);
+        let share = Tally::permille(d.damage, t.total) as f32 / 10.0;
+        let share = format!("{share:.0}%");
+        s.text(l + w, y - 2.0, 16.0, Align::Right, PAPER, share);
+    }
+    if best.is_empty() {
+        s.text(
+            l,
+            top + 40.0,
+            16.0,
+            Align::Left,
+            DIM,
+            "아직 닿은 공격이 없어요",
+        );
+    }
+
+    let taken: i64 = t.patterns.iter().map(|p| p.damage).sum();
+    let head = format!("받은 피해 {taken}   물약 {}번", t.potions);
+    s.text(r, top + 8.0, 18.0, Align::Left, red, head);
+    for (n, (i, f)) in t.worst_patterns().iter().take(11).enumerate() {
+        let y = top + 38.0 + n as f32 * 24.0;
+        let name = &c.boss.patterns[*i].name;
+        s.text(r, y, 16.0, Align::Left, PAPER, name);
+        let (word, col) = if f.hits > 0 {
+            (format!("{}번 가운데 {}번 맞음", f.seen, f.hits), red)
+        } else if f.blocked > 0 {
+            (format!("{}번, 막음 {}번", f.seen, f.blocked), PAPER)
+        } else {
+            (format!("{}번 모두 피함", f.seen), DIM)
+        };
+        s.text(r + w, y, 14.0, Align::Right, col, word);
+    }
+
+    let pct = |a| Tally::permille(a, t.total) as f32 / 10.0;
+    let open = secs(t.open_ticks as usize);
+    let lines = [
+        format!(
+            "피해의 {:.0}%를 극딜 준비가 켜진 동안 넣었어요.",
+            pct(t.buffed)
+        ),
+        format!(
+            "보스가 과열되거나 묶인 {open:.0}초 동안 {:.0}%를 넣었어요.",
+            pct(t.open)
+        ),
+    ];
+    for (n, t) in lines.into_iter().enumerate() {
+        s.text(
+            640.0,
+            top + 350.0 + n as f32 * 26.0,
+            16.0,
+            Align::Center,
+            PAPER,
+            t,
+        );
+    }
+}
+
 fn panel(s: &mut Scene, title: &str, lines: &[&str]) {
     let h = 80.0 + lines.len() as f32 * 32.0;
     let y = 220.0;
@@ -443,6 +530,7 @@ fn help(s: &mut Scene, m: &Keymap) {
     let right = [
         ("F2", "도전 설정: 직업, 장비, 난이도"),
         ("F3", "전략 실험실: 어떤 전략이 좋은지"),
+        ("F4", "전투 분석: 무엇에 맞고 무엇으로 때렸는지"),
         ("K", "키 설정"),
         ("R / N", "같은 판 / 새로운 판"),
         ("P", "멈춤"),
@@ -462,7 +550,7 @@ fn help(s: &mut Scene, m: &Keymap) {
         }
     };
     column(x + 40.0, 27.0, &left);
-    column(x + 490.0, 30.0, &right);
+    column(x + 490.0, 29.0, &right);
     s.text(
         640.0,
         y + 494.0,

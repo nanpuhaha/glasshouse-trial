@@ -13,6 +13,7 @@ pub mod run;
 pub mod scenario;
 pub mod session;
 pub mod sight;
+pub mod tally;
 
 pub use bot::{Bot, Style};
 pub use keymap::Keymap;
@@ -21,3 +22,4 @@ pub use replay::Replay;
 pub use scenario::{Scenario, Setup};
 pub use session::Session;
 pub use sight::Sight;
+pub use tally::Tally;

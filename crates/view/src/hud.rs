@@ -1,4 +1,8 @@
-use gt_core::{Button, Content, State, TICKS_PER_SEC, content::StatusKind};
+use gt_core::{
+    Button, Content, State, TICKS_PER_SEC,
+    content::{Effect, StatusKind},
+    state::BossMode,
+};
 
 use crate::{
     FLOOR, WIDTH,
@@ -107,7 +111,7 @@ pub fn map(s: &mut Scene, c: &Content, st: &State, cam: [f32; 2]) {
     if c.stage.width <= WIDTH as i32 {
         return;
     }
-    let (w, x, top) = (250.0, 1010.0, 142.0);
+    let (w, x, top) = (250.0, 1010.0, 152.0);
     let k = w / c.stage.width as f32;
     let h = c.stage.ceiling as f32 * k;
     let (mx, my) = (|v: f32| x + v * k, |v: f32| top + h - v * k);
@@ -171,6 +175,8 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; Button::COUNT
         },
         format!("{}:{:02}", left / 60, left % 60),
     );
+
+    timers(s, c, st);
 
     s.rect(0.0, FLOOR + 6.0, WIDTH, 110.0, Color::hex(0x14_22_27));
     s.rect(0.0, FLOOR + 6.0, WIDTH, 2.0, Color::hex(0x2f_5c_55));
@@ -282,6 +288,88 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; Button::COUNT
         };
         cell(s, i, 1, name, &key, cd, max, false);
     }
+}
+
+/// 남은 시간 이름표. 보스의 것은 체력 아래, 내 것은 체력 칸 바로 위에 놓는다.
+fn timers(s: &mut Scene, c: &Content, st: &State) {
+    let violet = Color::hex(0xb4_9f_e8);
+    let mut boss = Vec::new();
+    if let BossMode::Overheat { left } = st.boss.mode {
+        boss.push(("과열", left, c.boss.overheat.ticks, Color::hex(0xff_8a_6a)));
+    }
+    let bind = c.job.skills.iter().find_map(|k| {
+        k.effects.iter().find_map(|e| match e {
+            Effect::Bind { ticks, resist } => Some((*ticks, *resist)),
+            _ => None,
+        })
+    });
+    if let Some((ticks, resist)) = bind {
+        if st.boss.bound > 0 {
+            boss.push(("묶임", st.boss.bound, ticks, violet));
+        } else if st.boss.bind_resist > 0 {
+            boss.push(("묶기 저항", st.boss.bind_resist, resist, DIM));
+        }
+    }
+    let wide = boss.len() as f32 * 128.0 - 8.0;
+    for (i, (name, left, max, col)) in boss.into_iter().enumerate() {
+        chip(
+            s,
+            WIDTH / 2.0 - wide / 2.0 + i as f32 * 128.0,
+            70.0,
+            name,
+            left,
+            max,
+            col,
+        );
+    }
+    let p = &st.player;
+    let mut mine = Vec::new();
+    if p.buff > 0 {
+        let k = c.job.skills.iter().find_map(|k| {
+            k.effects.iter().find_map(|e| match e {
+                Effect::Buff { ticks, .. } => {
+                    let full = *ticks as i64 * (1000 + c.spec.buff_time) as i64 / 1000;
+                    Some((k.name.as_str(), full as i32))
+                }
+                _ => None,
+            })
+        });
+        if let Some((name, full)) = k {
+            mine.push((name, p.buff, full, FLAME));
+        }
+    }
+    if p.shield > 0 {
+        mine.push(("보호", p.shield, p.shield.max(45), Color::hex(0xbf_e8_e0)));
+    }
+    if p.invuln > 60 {
+        mine.push(("무적", p.invuln, p.invuln.max(150), PAPER));
+    }
+    for (i, (name, left, max, col)) in mine.into_iter().enumerate() {
+        chip(
+            s,
+            22.0 + i as f32 * 128.0,
+            FLOOR - 26.0,
+            name,
+            left,
+            max,
+            col,
+        );
+    }
+}
+
+fn chip(s: &mut Scene, x: f32, y: f32, name: &str, left: i32, max: i32, col: Color) {
+    let w = 120.0;
+    s.rect(x, y, w, 22.0, INK.a(0.85));
+    s.rect(
+        x,
+        y + 19.0,
+        w * (left as f32 / max.max(1) as f32).min(1.0),
+        3.0,
+        col,
+    );
+    s.text(x + 7.0, y + 10.0, 13.0, Align::Left, col, name);
+    let sec = format!("{:.1}", left as f32 / TICKS_PER_SEC as f32);
+    s.text(x + w - 7.0, y + 10.0, 14.0, Align::Right, PAPER, sec);
 }
 
 #[allow(clippy::too_many_arguments)]

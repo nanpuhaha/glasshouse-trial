@@ -18,6 +18,7 @@ cargo gt run --scenario data/scenarios
 cargo gt run --bot rule --seeds 0..200
 cargo gt state --replay 기록.json --at 300 --until 310
 cargo gt replay data/golden
+cargo gt tally 기록.json
 cargo gt shot --replay 기록.json --at 300 --out 화면.png --boxes
 cargo gt --loadout 1,0,0,0,0,2 lab --seeds 0..24
 ```
