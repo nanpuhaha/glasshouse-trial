@@ -47,8 +47,9 @@ pub struct Player {
     pub pass: Option<u8>,
     pub climb: Option<u8>,
     pub climb_lock: i32,
-    /// 이번에 떠 있는 동안 공중 점프를 썼는가
-    pub air_used: bool,
+    /// 이번에 떠 있는 동안 더블 점프와 윗점프를 썼는가. 서로 이어서 한 번씩 쓸 수 있다
+    pub air_double: bool,
+    pub air_up: bool,
     pub coyote: i32,
     pub dash: i32,
     pub dash_dir: i32,
@@ -64,6 +65,10 @@ pub struct Player {
     pub buff_damage: i32,
     pub status: [i32; StatusKind::COUNT],
     pub status_guard: i32,
+    /// 이슬병을 쓴 뒤 어떤 상태이상도 걸리지 않는 시간
+    pub clean: i32,
+    /// 보스의 몸에 다시 아프기까지
+    pub touch_guard: i32,
     pub mash: i32,
     pub cast: Option<Cast>,
     pub cd: Cooldowns,
@@ -83,6 +88,7 @@ pub struct Cooldowns {
     pub teleport: i32,
     pub dash: i32,
     pub potion: i32,
+    pub cleanse: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -106,7 +112,12 @@ pub struct BossState {
     /// 다음에 반드시 쓸 패턴. 단계가 바뀔 때와 시나리오에서 쓴다.
     pub queued: Option<u8>,
     pub bound: i32,
+    /// 묶임이 풀린 뒤부터 줄어든다
     pub bind_resist: i32,
+    /// 이번 묶임이 더 늘어날 수 있는 한도, 이미 늘어난 만큼, 묶인 동안 받은 피해
+    pub bind_room: i32,
+    pub bind_added: i32,
+    pub bind_dealt: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,6 +201,9 @@ impl State {
                 queued: None,
                 bound: 0,
                 bind_resist: 0,
+                bind_room: 0,
+                bind_added: 0,
+                bind_dealt: 0,
             },
             hazards: Vec::new(),
             outcome: None,
@@ -202,6 +216,19 @@ impl State {
 
     pub fn boss_rect(&self, c: &Content) -> Rect {
         Rect::new(self.boss.x, 0, px(c.boss.w), px(c.boss.h))
+    }
+
+    /// 닿으면 아픈 보스의 몸. 과열되거나 묶인 동안에는 없다.
+    pub fn touch_rect(&self, c: &Content) -> Option<Rect> {
+        if self.boss.bound > 0 || self.overheated() {
+            return None;
+        }
+        Some(Self::body(c, self.boss.x))
+    }
+
+    pub fn body(c: &Content, x: i32) -> Rect {
+        let (b, i) = (&c.boss, c.boss.touch.inset);
+        Rect::new(x + px(i), 0, px(b.w - i * 2), px(b.h - i))
     }
 
     /// 지금 휘두르는 공격의 판정. 판정이 나오는 틱에만 있다.
@@ -249,7 +276,8 @@ impl Player {
             pass: None,
             climb: None,
             climb_lock: 0,
-            air_used: false,
+            air_double: false,
+            air_up: false,
             coyote: 0,
             dash: 0,
             dash_dir: 1,
@@ -264,6 +292,8 @@ impl Player {
             buff_damage: 0,
             status: [0; StatusKind::COUNT],
             status_guard: 0,
+            clean: 0,
+            touch_guard: 0,
             mash: 0,
             cast: None,
             cd: Cooldowns::default(),

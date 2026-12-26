@@ -36,7 +36,7 @@ impl Bot for RandomBot {
     fn act(&mut self, _: &Content, _: &Sight) -> Input {
         if self.hold == 0 {
             self.hold = 4 + self.rng.below(16);
-            self.now = Input(self.rng.below(1 << Button::COUNT) as u16);
+            self.now = Input(self.rng.below(1 << Button::COUNT));
         }
         self.hold -= 1;
         self.now
@@ -325,7 +325,9 @@ impl RuleBot {
             for e in step(c, &mut s, i) {
                 score += match e {
                     // 늦게 맞을수록 고칠 기회가 있으니 조금 덜 무겁게 본다.
-                    Event::PlayerHit { damage, .. } => -(damage as i64) * (160 - t as i64) / 100,
+                    Event::PlayerHit { damage, .. } | Event::Touch { damage } => {
+                        -(damage as i64) * (160 - t as i64) / 100
+                    }
                     Event::Down { .. } => -4000,
                     Event::Status { .. } => -250,
                     Event::ShieldBlock { .. } => -40,
@@ -398,6 +400,9 @@ impl RuleBot {
                 kind: Kind::Walk,
             };
         }
+        if p.cd.cleanse == 0 && p.status.iter().any(|t| *t > 30) {
+            return press(Button::Cleanse);
+        }
         if p.cd.potion == 0 && p.hp * 1000 < c.spec.hp * 480 {
             return press(Button::Potion);
         }
@@ -416,7 +421,7 @@ impl RuleBot {
                 matches!(see.look, Look::Overheat { left } if left > 150) || see.bound > 90;
             let (burst, bind, buff) = (
                 skill(Button::Burst),
-                skill(Button::Bind),
+                skill(Button::Bind) && see.resist == 0,
                 skill(Button::Buff),
             );
             let next = match self.style.burst {

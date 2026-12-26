@@ -10,19 +10,47 @@ pub enum Event {
     UpJump,
     Dash,
     Teleport,
-    Skill { skill: u8 },
+    Skill {
+        skill: u8,
+    },
     Potion,
-    ShieldBlock { pattern: u8 },
-    PlayerHit { pattern: u8, damage: i32 },
-    Status { kind: StatusKind },
-    Down { lives: i32 },
+    Cleanse,
+    ShieldBlock {
+        pattern: u8,
+    },
+    PlayerHit {
+        pattern: u8,
+        damage: i32,
+    },
+    /// 보스의 몸에 닿았다
+    Touch {
+        damage: i32,
+    },
+    Status {
+        kind: StatusKind,
+    },
+    Down {
+        lives: i32,
+    },
     Respawn,
-    BossHit { skill: u8, damage: i32, crits: u8 },
-    Bind { ok: bool },
-    Telegraph { pattern: u8 },
+    BossHit {
+        skill: u8,
+        damage: i32,
+        crits: u8,
+    },
+    Bind {
+        ok: bool,
+    },
+    Telegraph {
+        pattern: u8,
+    },
     Overheat,
-    Phase { phase: u8 },
-    End { outcome: Outcome },
+    Phase {
+        phase: u8,
+    },
+    End {
+        outcome: Outcome,
+    },
 }
 
 /// 한 틱 진행한다. 사람, 봇, 학습, 리플레이가 모두 이 함수만 쓴다.
@@ -36,6 +64,7 @@ pub fn step(c: &Content, s: &mut State, input: Input) -> Vec<Event> {
     boss::act(c, s, &mut ev);
     boss::hazards_move(s);
     boss::hazards_hit(c, s, &mut ev);
+    boss::touch(c, s, &mut ev);
     s.player.prev = input;
 
     // 같은 틱에 서로 쓰러지면 이긴 것으로 한다.

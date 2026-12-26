@@ -161,8 +161,8 @@ fn snapshot_of_other_version_is_refused() {
     assert!(snapshot::load(&[1]).is_err());
 }
 
-fn inputs() -> impl Strategy<Value = Vec<(u16, u32)>> {
-    prop::collection::vec((0u16..1 << gt_core::Button::COUNT, 1u32..40), 1..80)
+fn inputs() -> impl Strategy<Value = Vec<(u32, u32)>> {
+    prop::collection::vec((0u32..1 << gt_core::Button::COUNT, 1u32..40), 1..80)
 }
 
 proptest! {
@@ -229,9 +229,23 @@ fn every_pattern_can_be_escaped_from_anywhere() {
                 sc.spawn(move || {
                     mine.filter_map(|(l, c, hp, id, k)| {
                         let k = *k;
-                        let x = 60 + (k * 877 % 2880) as i32;
+                        let x = [60 + (k * 877 % 2880) as i32, 40, 2960]
+                            [(k % 4 / 2 * (1 + k % 2)) as usize];
                         let y = [0, 62, 268, 132, 400][k as usize % 5];
-                        let boss_x = (x - 500 + (k * 211 % 1000) as i32).clamp(60, 2840);
+                        // 보스가 처음부터 몸을 겹치고 있지는 않게 한다. 구석에 몰린 자리는 그대로 둔다.
+                        let gap = 130 + (k * 211 % 400) as i32;
+                        let boss_x = if k % 2 == 0 && x > gap + 60 {
+                            x - gap - 45
+                        } else {
+                            x + gap - 45
+                        }
+                        .clamp(60, 2840);
+                        // 보스는 등불잡이 쪽 벽까지 자리를 비워 두고 공격을 시작한다.
+                        let boss_x = if x < boss_x + 45 {
+                            boss_x.max(c.boss.corner)
+                        } else {
+                            boss_x.min(3000 - c.boss.corner - 90)
+                        };
                         let mut s = Setup {
                             player_x: Some(x),
                             player_y: Some(y),
@@ -309,4 +323,76 @@ fn eyes_stop_at_the_edge_of_the_screen() {
         hidden > 0,
         "화면 밖 공격이 한 번도 없으면 이 시험이 아무것도 보지 못한다"
     );
+}
+
+/// 어떤 직업과 장신구에서도, 쿨타임이 돌아오자마자 쓴 바인드는 저항에 막히지 않는다.
+#[test]
+fn a_bind_on_cooldown_always_lands() {
+    use gt_core::{Button, Event, content::Effect};
+    use gt_harness::{Loadout, Setup};
+    let book = data::book().unwrap();
+    let charms = book.kit.as_ref().unwrap().gear[3].options.len() as u8;
+    for job in 0..book.jobs.len() as u8 {
+        for charm in 0..charms {
+            let l = Loadout {
+                job,
+                gear: [0, 0, 0, charm],
+                level: 0,
+            };
+            let mut c = book.fit(&l).unwrap();
+            // 끝까지 늘어난 묶임에서도 되는지 본다.
+            c.rules.bind_full = 1;
+            let i = c.job.skills.iter().position(|k| k.button == Button::Bind);
+            let i = i.unwrap();
+            let Some(Effect::Bind { ticks, stretch, .. }) = c.job.skills[i].effects.first() else {
+                panic!("바인드 효과가 없음");
+            };
+            let longest = ticks + ticks * stretch / 1000;
+            let mut s = Setup {
+                player_x: Some(620),
+                boss_x: Some(700),
+                wait: Some(1_000_000),
+                ..Default::default()
+            }
+            .state(&c, 1)
+            .unwrap();
+            let (mut landed, mut bound) = (Vec::new(), 0);
+            while landed.len() < 3 && s.tick < 12_000 {
+                let ready = s.player.skill_cd[i] == 0 && s.player.mp > 60;
+                let press = if ready && s.tick.is_multiple_of(2) {
+                    Input::of(&[Button::Bind])
+                } else if s.boss.bound > 0 {
+                    Input::of(&[Button::Attack])
+                } else {
+                    Input::NONE
+                };
+                for e in step(&c, &mut s, press) {
+                    if let Event::Bind { ok } = e {
+                        landed.push(ok);
+                    }
+                }
+                bound += (s.boss.bound > 0 && landed.len() == 1) as i32;
+            }
+            assert_eq!(landed, [true; 3], "{}", book.describe(&l));
+            assert!(
+                (longest - 2..=longest).contains(&bound),
+                "{bound} / {longest}"
+            );
+        }
+    }
+}
+
+/// 예전 규칙의 기록은 왜 열 수 없는지 알려 준다.
+#[test]
+fn old_records_say_why_they_cannot_open() {
+    let r = std::fs::read_to_string(root().join("data/golden/rule-0.json")).unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&r).unwrap();
+    v["core_version"] = 4.into();
+    let e = Replay::parse(&v.to_string()).unwrap_err();
+    assert!(e.contains("예전 규칙(4판)"), "{e}");
+    let mut r = Replay::parse(&r).unwrap();
+    r.data_version = "다름".into();
+    let mut s = gt_harness::Session::open(data::book().unwrap(), r.loadout, 1).unwrap();
+    assert!(s.watch(r).unwrap_err().contains("수치가 바뀌기 전"));
+    assert!(s.watch.is_none(), "실패하면 하던 판이 그대로 남는다");
 }

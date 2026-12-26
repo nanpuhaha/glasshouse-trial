@@ -41,7 +41,7 @@ fn key(p: &Player) -> (i32, i32, i32, i32, u8) {
         p.y / px(10),
         p.vy / px(3),
         p.push / px(3),
-        ready * 2 + p.air_used as u8,
+        ready * 4 + p.air_double as u8 * 2 + p.air_up as u8,
     )
 }
 

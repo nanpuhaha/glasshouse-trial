@@ -38,7 +38,7 @@ impl Default for Options {
             player_flash: 0.0,
             keys: [
                 "←", "→", "↑", "↓", "Space", "F", "D", "A", "E", "Ctrl", "W", "Q", "S", "Shift",
-                "C",
+                "C", "V",
             ]
             .map(String::from),
             camera: None,

@@ -16,6 +16,7 @@ pub struct Fight {
     pub downs: u32,
     pub boss_hp: i32,
     pub hits_by: Vec<u32>,
+    pub touches: u32,
     pub hash: String,
     pub broken: Option<String>,
 }
@@ -44,12 +45,15 @@ pub fn fight(c: &Content, seed: u64, bot: &mut dyn Bot, by: &str) -> (Fight, Rep
     let mut s = State::new(c, seed);
     let mut rec = Replay::start(c, seed, &s, by);
     let mut hits_by = vec![0; c.boss.patterns.len()];
+    let mut touches = 0;
     let mut broken = None;
     while s.outcome.is_none() {
         let input = bot.act(c, &Sight::of(c, &s));
         for e in step(c, &mut s, input) {
-            if let Event::PlayerHit { pattern, .. } = e {
-                hits_by[pattern as usize] += 1;
+            match e {
+                Event::PlayerHit { pattern, .. } => hits_by[pattern as usize] += 1,
+                Event::Touch { .. } => touches += 1,
+                _ => {}
             }
         }
         rec.push(input, &s);
@@ -67,6 +71,7 @@ pub fn fight(c: &Content, seed: u64, bot: &mut dyn Bot, by: &str) -> (Fight, Rep
         downs: (c.rules.lives - s.player.lives) as u32,
         boss_hp: s.boss.hp,
         hits_by,
+        touches,
         hash: rec.final_hash.clone(),
         broken,
     };

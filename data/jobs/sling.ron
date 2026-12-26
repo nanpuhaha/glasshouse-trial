@@ -31,7 +31,7 @@
             effects: [Hit(reach: 460, y: 0, h: 160, permille: 1700, lines: 10)]),
         (id: "tangle", name: "뿌리 매듭", button: Bind, mp: 40, cooldown: 3600,
             startup: 22, active: 2, recovery: 14, cancel_at: 26, move_permille: 0,
-            effects: [Bind(ticks: 270, resist: 3600)]),
+            effects: [Bind(ticks: 270, resist: 2700, stretch: 300)]),
         (id: "husk", name: "껍데기 속으로", button: Phase, mp: 30, cooldown: 1680, instant: true,
             effects: [Invuln(ticks: 60)]),
     ],

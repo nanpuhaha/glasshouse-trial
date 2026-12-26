@@ -284,7 +284,8 @@ fn grab(c: &Content, p: &mut Player, input: Input) -> bool {
     (p.vx, p.vy, p.push) = (0, 0, 0);
     p.ground = None;
     p.pass = None;
-    p.air_used = false;
+    p.air_double = false;
+    p.air_up = false;
     p.cast = None;
     true
 }

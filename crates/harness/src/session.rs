@@ -128,7 +128,9 @@ impl Session {
     pub fn watch(&mut self, replay: Replay) -> Result<(), String> {
         let start = replay.initial()?;
         // 기록이 쓰던 직업, 장비, 난이도로 바꿔서 본다.
-        self.content = self.book.fit(&replay.loadout)?;
+        let c = self.book.fit(&replay.loadout)?;
+        replay.fits(&c)?;
+        self.content = c;
         self.loadout = replay.loadout;
         self.seed = replay.seed;
         self.set(start);
@@ -195,7 +197,11 @@ impl Session {
             return;
         }
         d.elapsed += 1;
-        if ended || ev.iter().any(|e| matches!(e, Event::PlayerHit { .. })) {
+        if ended
+            || ev
+                .iter()
+                .any(|e| matches!(e, Event::PlayerHit { .. } | Event::Touch { .. }))
+        {
             d.back_in = Some(AFTER_HIT);
         } else if d.elapsed >= LOOP_TICKS {
             d.clean += 1;

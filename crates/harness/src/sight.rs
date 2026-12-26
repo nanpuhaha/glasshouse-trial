@@ -21,6 +21,8 @@ pub struct Sight {
     pub look: Look,
     /// 묶인 보스 위의 막대로 보인다
     pub bound: i32,
+    /// 보스 체력 아래에 남은 시간으로 보인다
+    pub resist: i32,
     pub hazards: Vec<Hazard>,
 }
 
@@ -72,6 +74,7 @@ impl Sight {
                 BossMode::Overheat { left } => Look::Overheat { left },
             },
             bound: if boss_seen { s.boss.bound } else { 0 },
+            resist: s.boss.bind_resist,
             hazards: s
                 .hazards
                 .iter()
@@ -97,7 +100,9 @@ impl Sight {
         s.boss.target_x = self.boss.x;
         s.boss.hp = self.boss_hp.max(1);
         s.boss.phase = self.phase as u8;
-        s.boss.bound = 0;
+        // 묶인 동안에는 몸에 닿아도 아프지 않다.
+        s.boss.bound = (self.bound - lag).max(0);
+        s.boss.bind_resist = self.resist;
         s.boss.mode = match self.look {
             Look::Overheat { left } if left > lag => BossMode::Overheat { left: left - lag },
             _ => BossMode::Idle { left: 1_000_000 },

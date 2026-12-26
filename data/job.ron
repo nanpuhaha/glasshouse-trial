@@ -32,7 +32,7 @@
             effects: [Hit(reach: 260, y: 0, h: 150, permille: 2600, lines: 8)]),
         (id: "pin", name: "그림자 못", button: Bind, mp: 40, cooldown: 3600,
             startup: 20, active: 2, recovery: 14, cancel_at: 24, move_permille: 0,
-            effects: [Bind(ticks: 300, resist: 3600)]),
+            effects: [Bind(ticks: 300, resist: 2700, stretch: 300)]),
         (id: "flicker", name: "깜박임", button: Phase, mp: 30, cooldown: 1800, instant: true,
             effects: [Invuln(ticks: 70)]),
     ],

@@ -26,6 +26,10 @@ impl Rect {
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
         Self { x, y, w, h }
     }
+    /// 네 방향으로 by씩 넓힌다.
+    pub const fn grow(self, by: i32) -> Self {
+        Self::new(self.x - by, self.y - by, self.w + by * 2, self.h + by * 2)
+    }
     pub const fn right(&self) -> i32 {
         self.x + self.w
     }

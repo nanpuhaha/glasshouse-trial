@@ -21,7 +21,7 @@ pub struct Replay {
     /// 처음 상태의 스냅샷(16진수). 구간 연습처럼 중간에서 시작할 수도 있다.
     pub start: String,
     /// [버튼 비트, 이어진 틱 수]
-    pub inputs: Vec<(u16, u32)>,
+    pub inputs: Vec<(u32, u32)>,
     /// 틱마다 상태 해시의 아래 32비트를 8글자씩 이어 붙인 것
     pub hashes: String,
     pub outcome: Option<Outcome>,
@@ -38,6 +38,16 @@ pub struct Verdict {
     pub first_diff: Option<u32>,
     pub final_hash: String,
     pub outcome: Option<Outcome>,
+}
+
+/// 입력을 적는 방식이 바뀌면 올린다.
+const FORMAT: u32 = 3;
+
+/// 기록의 앞부분만. 예전 기록도 어느 규칙으로 했는지는 읽을 수 있다.
+#[derive(Deserialize)]
+struct Head {
+    format: u32,
+    core_version: u32,
 }
 
 fn short(s: &State) -> u32 {
@@ -64,7 +74,7 @@ pub fn from_hex(s: &str) -> Result<Vec<u8>, String> {
 impl Replay {
     pub fn start(c: &Content, seed: u64, s: &State, by: &str) -> Self {
         Replay {
-            format: 2,
+            format: FORMAT,
             core_version: CORE_VERSION,
             data_version: data::version(c),
             by: by.into(),
@@ -154,11 +164,27 @@ impl Replay {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let r: Replay = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if r.format != 2 {
-            return Err(format!("모르는 기록 형식 {}", r.format));
+        let h: Head =
+            serde_json::from_str(text).map_err(|_| "온실지기 기록 파일이 아니에요".to_string())?;
+        if h.format < FORMAT || h.core_version < CORE_VERSION {
+            return Err(format!(
+                "예전 규칙({}판)으로 한 기록이에요. 지금 규칙({CORE_VERSION}판)에서는 같은 전투가 다시 나오지 않아 볼 수 없어요",
+                h.core_version
+            ));
         }
-        Ok(r)
+        if h.format > FORMAT || h.core_version > CORE_VERSION {
+            return Err("이 게임보다 새 버전에서 한 기록이에요. 새 버전에서 열어 주세요".into());
+        }
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+
+    /// 지금 데이터로 같은 전투가 다시 나오는가. 수치가 바뀌었으면 이유를 알린다.
+    pub fn fits(&self, c: &Content) -> Result<(), String> {
+        if self.data_version == data::version(c) {
+            Ok(())
+        } else {
+            Err("수치가 바뀌기 전에 한 기록이라 같은 전투가 다시 나오지 않아 볼 수 없어요".into())
+        }
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {

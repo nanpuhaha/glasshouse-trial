@@ -21,7 +21,7 @@ pub const HOLD: usize = 4;
 pub type Action = [i64; 6];
 /// 행동 묶음: 좌우(왼쪽, 멈춤, 오른쪽), 위아래(아래, 없음, 위), 점프, 대시, 텔레포트, 손(없음과 SKILLS 가운데 하나)
 pub const ACTIONS: Action = [3, 3, 2, 2, 2, 1 + SKILLS.len() as i64];
-const SKILLS: [Button; 8] = [
+const SKILLS: [Button; 9] = [
     Button::Attack,
     Button::Strong,
     Button::Shield,
@@ -30,13 +30,14 @@ const SKILLS: [Button; 8] = [
     Button::Bind,
     Button::Phase,
     Button::Potion,
+    Button::Cleanse,
 ];
 pub const STAY: Action = [1, 1, 0, 0, 0, 0];
 const SLOTS: usize = 10;
 const SLOT: usize = 12;
 const PAST: usize = 3;
-const OWN: usize = 27 + 6 + 8 * 2 + StatusKind::COUNT;
-const FOE: usize = 10;
+const OWN: usize = 30 + 7 + 8 * 2 + StatusKind::COUNT;
+const FOE: usize = 11;
 pub const OBS: usize = OWN + FOE + SLOTS * SLOT + PAST * Button::COUNT;
 
 #[derive(Clone, Copy, Debug)]
@@ -154,7 +155,9 @@ impl Env {
             for e in self.tick(c, l, buttons(&a, n)) {
                 reward += match e {
                     Event::BossHit { damage, .. } => 10.0 * damage as f32 / c.boss.hp as f32,
-                    Event::PlayerHit { damage, .. } => -4.0 * damage as f32 / c.spec.hp as f32,
+                    Event::PlayerHit { damage, .. } | Event::Touch { damage } => {
+                        -4.0 * damage as f32 / c.spec.hp as f32
+                    }
                     Event::Status { .. } => -0.3,
                     Event::Down { .. } => -2.0,
                     Event::End {
@@ -213,7 +216,10 @@ impl Env {
             b(p.grounded()),
             line(p.ground),
             b(p.climb.is_some()),
-            b(p.air_used),
+            b(p.air_double),
+            b(p.air_up),
+            part(p.clean, c.rules.cleanse.guard),
+            part(p.touch_guard, c.boss.touch.every),
             part(p.dash, m.dash.map_or(1, |d| d.ticks)),
             part(p.hp, c.spec.hp),
             part(p.mp, c.spec.mp),
@@ -239,6 +245,7 @@ impl Env {
             p.cd.teleport,
             p.cd.dash,
             p.cd.potion,
+            p.cd.cleanse,
         ] {
             out.push((t as f32 / 120.0).min(4.0));
         }
@@ -265,6 +272,7 @@ impl Env {
             b(left > 0),
             part(left, c.boss.overheat.ticks),
             old.bound as f32 / 300.0,
+            (old.resist as f32 / 600.0).min(4.5),
             part(old.phase, c.boss.phases.len() as i32),
             b(old.boss_seen),
         ]);

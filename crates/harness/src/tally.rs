@@ -30,6 +30,9 @@ pub struct Tally {
     pub open: i64,
     pub open_ticks: u32,
     pub potions: u32,
+    /// 보스의 몸에 닿은 횟수와 피해
+    pub touches: u32,
+    pub touch_damage: i64,
 }
 
 impl Tally {
@@ -69,6 +72,10 @@ impl Tally {
                 }
                 Event::ShieldBlock { pattern } => self.patterns[pattern as usize].blocked += 1,
                 Event::Potion => self.potions += 1,
+                Event::Touch { damage } => {
+                    self.touches += 1;
+                    self.touch_damage += damage as i64;
+                }
                 _ => {}
             }
         }
@@ -122,7 +129,7 @@ mod tests {
         assert_eq!(t.total, t.skills.iter().map(|d| d.damage).sum::<i64>());
         let hits: Vec<u32> = t.patterns.iter().map(|p| p.hits).collect();
         assert_eq!(hits, f.hits_by);
-        assert_eq!(hits.iter().sum::<u32>(), f.hits_taken);
+        assert_eq!(hits.iter().sum::<u32>() + t.touches, f.hits_taken);
         assert!(t.buffed <= t.total && t.open <= t.total);
         let best = t.best_skills();
         assert!(best.is_sorted_by_key(|(_, d)| -d.damage));

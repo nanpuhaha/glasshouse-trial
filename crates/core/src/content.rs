@@ -105,6 +105,9 @@ pub struct Rules {
     pub hurt_invuln: i32,
     pub block_invuln: i32,
     pub potion: Potion,
+    pub cleanse: Cleanse,
+    /// 묶인 보스에게 최대 체력의 이만큼(천분율)을 넣으면 묶임이 끝까지 늘어난다
+    pub bind_full: i32,
     /// 스턴이나 석화가 풀린 뒤 다시 걸리지 않는 시간
     pub status_guard: i32,
     /// 석화 중에 좌우를 번갈아 누를 때마다 줄어드는 시간
@@ -113,6 +116,14 @@ pub struct Rules {
     pub dark_radius: i32,
     /// 패턴 파일 검사: 전조는 어느 단계에서도 이보다 짧을 수 없다
     pub min_telegraph: i32,
+}
+
+/// 상태이상을 모두 풀고, guard 동안 새로 걸리지 않는다. 석화는 풀지 못한다.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cleanse {
+    pub cooldown: i32,
+    pub guard: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -256,8 +267,13 @@ pub enum Effect {
     Invuln { ticks: i32 },
     /// 잠시 데미지가 오른다
     Buff { ticks: i32, damage: i32 },
-    /// 보스를 멈춘다. resist 동안은 다시 걸리지 않는다
-    Bind { ticks: i32, resist: i32 },
+    /// 보스를 멈춘다. 풀린 뒤 resist 동안은 다시 걸리지 않는다.
+    /// 묶인 동안 피해를 넣은 만큼 stretch(천분율)까지 길어진다
+    Bind {
+        ticks: i32,
+        resist: i32,
+        stretch: i32,
+    },
 }
 
 /// 스펙 프리셋. 계산 순서는 `damage.rs`에 있다.
@@ -324,15 +340,31 @@ pub struct Boss {
     pub chase_speed: i32,
     /// 이보다 멀면 공격하지 않고 다가온다
     pub cast_within: i32,
+    /// 등불잡이 쪽 벽까지 이만큼은 비워 두고 공격한다. 구석에 가두지 않는다
+    pub corner: i32,
     /// 한 번의 공격이 퍼지는 폭. 등불잡이를 가운데 두고, 맵이 더 좁으면 맵 폭이 된다
     pub arena: i32,
     /// 벽에서 이만큼 떨어진 곳까지만 걷는다
     pub margin: i32,
     pub opening: i32,
+    pub touch: Touch,
     pub overheat: Overheat,
     /// 앞에서부터 보고, 체력이 hp 이하인 마지막 단계를 쓴다
     pub phases: Vec<Phase>,
     pub patterns: Vec<Pattern>,
+}
+
+/// 보스의 몸에 닿았을 때. 과열되거나 묶인 동안에는 아프지 않다.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Touch {
+    /// 보이는 몸보다 이만큼 안쪽부터 아프다
+    pub inset: i32,
+    pub damage: Damage,
+    pub push: Push,
+    /// 한 번 닿고 다시 아프기까지, 과열이나 묶임이 풀린 뒤 봐주는 시간
+    pub every: i32,
+    pub grace: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -561,8 +593,8 @@ impl Content {
             "ignore_defense는 0~1000",
         )?;
         ck(
-            r.lives > 0 && r.respawn > 0 && r.potion.cooldown > 0,
-            "lives, respawn, potion.cooldown은 1 이상",
+            r.lives > 0 && r.respawn > 0 && r.potion.cooldown > 0 && r.cleanse.cooldown > 0,
+            "lives, respawn, potion.cooldown, cleanse.cooldown은 1 이상",
         )?;
         ck(j.skills.len() <= 32, "스킬은 32개까지")?;
         for (i, s) in j.skills.iter().enumerate() {
@@ -604,7 +636,11 @@ impl Content {
                     } => *reach > 0 && *h > 0 && *permille > 0 && *lines > 0 && s.active > 0,
                     Effect::Shield { ticks } | Effect::Invuln { ticks } => *ticks > 0,
                     Effect::Buff { ticks, damage } => *ticks > 0 && *damage >= 0,
-                    Effect::Bind { ticks, resist } => *ticks > 0 && resist > ticks,
+                    Effect::Bind {
+                        ticks,
+                        resist,
+                        stretch,
+                    } => *ticks > 0 && *resist > 0 && (0..=1000).contains(stretch),
                 };
                 if !ok {
                     return bad("효과의 값이 잘못됨");
@@ -622,6 +658,10 @@ impl Content {
         )?;
         ck((0..1000).contains(&b.defense), "boss.defense는 0~999")?;
         ck(
+            b.touch.inset * 2 < b.w && b.touch.every > 0 && r.bind_full > 0,
+            "touch.inset은 몸 폭의 절반보다 작고, touch.every와 bind_full은 1 이상",
+        )?;
+        ck(
             b.margin >= 0 && b.margin * 2 + b.w < s.width,
             "boss.margin이 너무 큼",
         )?;
@@ -630,8 +670,8 @@ impl Content {
             "boss_start가 margin 밖",
         )?;
         ck(
-            b.arena >= 400 && b.chase_speed > 0,
-            "boss.arena는 400 이상, chase_speed는 1 이상",
+            b.arena >= 400 && b.chase_speed > 0 && b.corner * 2 + b.w < s.width,
+            "boss.arena는 400 이상, chase_speed는 1 이상, corner는 맵 폭의 절반보다 작게",
         )?;
         let arena = b.arena.min(s.width);
         ck(b.overheat.every > 0, "overheat.every는 1 이상")?;

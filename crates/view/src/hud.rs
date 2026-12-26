@@ -251,6 +251,12 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; Button::COUNT
     let moves = [
         ("물약", Button::Potion, p.cd.potion, Some(potion)),
         (
+            "이슬병",
+            Button::Cleanse,
+            p.cd.cleanse,
+            Some(c.rules.cleanse.cooldown),
+        ),
+        (
             "텔레포트",
             Button::Teleport,
             p.cd.teleport,
@@ -299,7 +305,11 @@ fn timers(s: &mut Scene, c: &Content, st: &State) {
     }
     let bind = c.job.skills.iter().find_map(|k| {
         k.effects.iter().find_map(|e| match e {
-            Effect::Bind { ticks, resist } => Some((*ticks, *resist)),
+            Effect::Bind {
+                ticks,
+                resist,
+                stretch,
+            } => Some((ticks * (1000 + stretch) / 1000, *resist)),
             _ => None,
         })
     });
@@ -340,6 +350,10 @@ fn timers(s: &mut Scene, c: &Content, st: &State) {
     }
     if p.shield > 0 {
         mine.push(("보호", p.shield, p.shield.max(45), Color::hex(0xbf_e8_e0)));
+    }
+    if p.clean > 0 {
+        let full = c.rules.cleanse.guard;
+        mine.push(("맑음", p.clean, full, Color::hex(0x8f_d8_f0)));
     }
     if p.invuln > 60 {
         mine.push(("무적", p.invuln, p.invuln.max(150), PAPER));

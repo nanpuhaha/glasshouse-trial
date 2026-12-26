@@ -88,6 +88,7 @@ const DEFAULT: [(Button, &str); Button::COUNT] = [
     (Button::Bind, "KeyS"),
     (Button::Phase, "ShiftLeft"),
     (Button::Potion, "KeyC"),
+    (Button::Cleanse, "KeyV"),
 ];
 
 pub const fn title(b: Button) -> &'static str {
@@ -107,6 +108,7 @@ pub const fn title(b: Button) -> &'static str {
         Button::Bind => "바인드",
         Button::Phase => "무적기",
         Button::Potion => "물약",
+        Button::Cleanse => "이슬병",
     }
 }
 

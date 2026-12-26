@@ -5,7 +5,7 @@ use crate::{
     damage,
     geom::vel,
     physics,
-    state::{Cast, Player},
+    state::{BossState, Cast, Player},
 };
 
 fn down(t: &mut i32) {
@@ -20,6 +20,8 @@ fn timers(c: &Content, tick: u32, p: &mut Player) {
         &mut p.shield,
         &mut p.buff,
         &mut p.status_guard,
+        &mut p.clean,
+        &mut p.touch_guard,
         &mut p.climb_lock,
         &mut p.coyote,
         &mut p.dash,
@@ -29,6 +31,7 @@ fn timers(c: &Content, tick: u32, p: &mut Player) {
         &mut p.cd.teleport,
         &mut p.cd.dash,
         &mut p.cd.potion,
+        &mut p.cd.cleanse,
     ]
     .into_iter()
     .chain(&mut p.status)
@@ -48,7 +51,8 @@ fn timers(c: &Content, tick: u32, p: &mut Player) {
     }
     if p.grounded() {
         p.coyote = c.job.coyote;
-        p.air_used = false;
+        p.air_double = false;
+        p.air_up = false;
     }
 }
 
@@ -82,11 +86,13 @@ pub fn act(c: &Content, s: &mut State, raw: Input, ev: &mut Vec<Event>) {
         p.down -= 1;
         if p.down == 0 {
             let lives = p.lives;
-            let (hits, potion, cds) = (p.hits_taken, p.cd.potion, p.skill_cd.clone());
+            let (hits, potion, cleanse) = (p.hits_taken, p.cd.potion, p.cd.cleanse);
+            let cds = p.skill_cd.clone();
             *p = Player::spawn(c);
             p.lives = lives;
             p.hits_taken = hits;
             p.cd.potion = potion;
+            p.cd.cleanse = cleanse;
             p.skill_cd = cds;
             p.invuln = c.rules.respawn_invuln;
             ev.push(Event::Respawn);
@@ -95,7 +101,15 @@ pub fn act(c: &Content, s: &mut State, raw: Input, ev: &mut Vec<Event>) {
     }
     timers(c, tick, p);
     let input = bend(c, p, raw);
-    let pressed = |b: Button| input.has(b) && !p.prev.has(b);
+    // 기절해도 물약과 이슬병은 쓸 수 있다.
+    let pressed = |b: Button| {
+        let i = if matches!(b, Button::Potion | Button::Cleanse) {
+            raw
+        } else {
+            input
+        };
+        i.has(b) && !p.prev.has(b)
+    };
     let fresh: [bool; Button::COUNT] = std::array::from_fn(|i| pressed(Button::ALL[i]));
     for (t, f) in p.buffers.iter_mut().zip(fresh) {
         if f {
@@ -110,8 +124,11 @@ pub fn act(c: &Content, s: &mut State, raw: Input, ev: &mut Vec<Event>) {
         }
     }
 
-    if p.free() {
+    if !p.has(StatusKind::Stone) {
+        cleanse(c, p, ev);
         potion(c, p, ev);
+    }
+    if p.free() {
         moves(c, p, input, ev);
         skills(c, p, input, ev);
     }
@@ -132,6 +149,17 @@ fn potion(c: &Content, p: &mut Player, ev: &mut Vec<Event>) {
     p.mp = (p.mp + c.spec.mp * c.rules.potion.mp / 1000).min(c.spec.mp);
     p.cd.potion = c.rules.potion.cooldown;
     ev.push(Event::Potion);
+}
+
+fn cleanse(c: &Content, p: &mut Player, ev: &mut Vec<Event>) {
+    if !wants(p, Button::Cleanse) || p.cd.cleanse > 0 || p.status.iter().all(|t| *t == 0) {
+        return;
+    }
+    p.buffers[Button::Cleanse as usize] = 0;
+    p.status = Default::default();
+    p.clean = c.rules.cleanse.guard;
+    p.cd.cleanse = c.rules.cleanse.cooldown;
+    ev.push(Event::Cleanse);
 }
 
 fn moves(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
@@ -166,7 +194,7 @@ fn moves(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
             p.coyote = 0;
             p.cast = None;
             ev.push(Event::Jump);
-        } else if !p.air_used {
+        } else {
             air_jump(c, p, input, ev);
         }
     }
@@ -202,9 +230,13 @@ fn moves(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
     }
 }
 
-/// 공중에서 한 번. 위를 누르고 있으면 윗점프, 아니면 앞으로 더블 점프.
+/// 위를 누르고 있으면 윗점프, 아니면 앞으로 더블 점프. 떠 있는 동안 서로 이어서 한 번씩 쓴다.
 fn air_jump(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
-    let up = input.has(Button::Up);
+    // 윗점프를 이미 썼으면 위를 누르고 있어도 더블 점프가 이어진다.
+    let up = input.has(Button::Up) && !p.air_up;
+    if !up && p.air_double {
+        return;
+    }
     let (kind, cd) = if up {
         (c.job.moves.up_jump, &mut p.cd.up_jump)
     } else {
@@ -216,12 +248,17 @@ fn air_jump(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
     }
     *cd = j.cooldown;
     p.buffers[Button::Jump as usize] = 0;
-    p.air_used = true;
+    if up {
+        p.air_up = true;
+    } else {
+        p.air_double = true;
+    }
     if input.dir() != 0 {
         p.facing = input.dir();
     }
     p.push = p.facing * vel(j.forward);
-    p.vy = vel(j.up);
+    // 윗점프로 오르던 기세를 더블 점프가 꺾지 않는다.
+    p.vy = p.vy.max(vel(j.up));
     p.pass = None;
     p.cast = None;
     ev.push(if up { Event::UpJump } else { Event::DoubleJump });
@@ -232,10 +269,11 @@ fn skills(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
     if idle && p.cast.is_none() && input.dir() != 0 {
         p.facing = input.dir();
     }
-    if p.has(StatusKind::Seal) {
-        return;
-    }
     for (i, k) in c.job.skills.iter().enumerate() {
+        // 봉인되어도 기본 공격은 할 수 있다.
+        if p.has(StatusKind::Seal) && k.button != Button::Attack {
+            continue;
+        }
         let asked = wants(p, k.button) || (k.repeat && input.has(k.button));
         if !asked || p.skill_cd[i] > 0 || p.mp < k.mp || p.gauge < k.gauge {
             continue;
@@ -285,11 +323,19 @@ fn trigger(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
     if k.t == skill.startup {
         for e in &skill.effects {
             apply(c, &mut s.player, e);
-            if let Effect::Bind { ticks, resist } = e {
+            if let Effect::Bind {
+                ticks,
+                resist,
+                stretch,
+            } = e
+            {
                 let ok = s.boss.bind_resist == 0;
                 if ok {
                     s.boss.bound = *ticks;
                     s.boss.bind_resist = *resist;
+                    s.boss.bind_room = (*ticks as i64 * *stretch as i64 / 1000) as i32;
+                    s.boss.bind_added = 0;
+                    s.boss.bind_dealt = 0;
                 }
                 ev.push(Event::Bind { ok });
             }
@@ -324,6 +370,7 @@ fn trigger(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
         }
         let damage = sum.min(s.boss.hp as i64) as i32;
         s.boss.hp -= damage;
+        stretch(c, &mut s.boss, damage);
         ev.push(Event::BossHit {
             skill: k.skill,
             damage: sum.min(i32::MAX as i64) as i32,
@@ -337,8 +384,23 @@ fn trigger(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
     }
 }
 
+/// 묶인 동안 넣은 피해에 비례해 묶임을 늘린다.
+fn stretch(c: &Content, b: &mut BossState, damage: i32) {
+    if b.bound == 0 {
+        return;
+    }
+    let full = (c.boss.hp as i64 * c.rules.bind_full as i64 / 1000).max(1);
+    b.bind_dealt += damage;
+    let want = (b.bind_room as i64 * (b.bind_dealt as i64).min(full) / full) as i32;
+    b.bound += want - b.bind_added;
+    b.bind_added = want;
+}
+
 /// 상태이상을 건다. 같은 것은 더 긴 시간만 남고, 움직임을 막는 것은 잇달아 걸리지 않는다.
 pub fn afflict(p: &mut Player, kind: StatusKind, ticks: i32) -> bool {
+    if p.clean > 0 {
+        return false;
+    }
     let holds = matches!(kind, StatusKind::Stun | StatusKind::Stone);
     if holds && (p.status_guard > 0 || p.has(StatusKind::Stun) || p.has(StatusKind::Stone)) {
         return false;

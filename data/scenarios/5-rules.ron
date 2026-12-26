@@ -1,0 +1,41 @@
+// 묶기, 상태이상 풀기, 몸에 닿기, 이어 뛰기
+[
+    // 묶기: 저항은 풀린 뒤부터 센다
+    (name: "묶는 데 성공하면 다섯 초 멈춘다", seed: 1, setup: (player_x: 300, boss_x: 700, wait: 100000),
+        inputs: [(2, "bind")], ticks: 120, expect: [Bound(true), BindLeft(195, 205)]),
+    (name: "묶인 동안 피해를 넣으면 더 오래 묶인다", seed: 1, setup: (player_x: 620, boss_x: 700, wait: 100000, gauge: Some(100)),
+        inputs: [(2, "bind"), (24, "none"), (2, "burst")], ticks: 120, expect: [Bound(true), BindLeft(215, 290)]),
+    (name: "풀린 뒤에는 한동안 다시 묶이지 않는다", seed: 1, setup: (player_x: 300, boss_x: 700, wait: 100000, bind_resist: Some(60)),
+        inputs: [(2, "bind")], ticks: 60, expect: [Bound(false), BindLeft(0, 0)]),
+
+    // 이슬병
+    (name: "이슬병은 상태이상을 푼다", seed: 1, setup: (player_x: 420, wait: 100000, status: [(Reverse, 200), (Dark, 200), (Seal, 200)]),
+        inputs: [(2, "cleanse")], ticks: 5, expect: [Clear]),
+    (name: "기절해도 이슬병은 쓸 수 있다", seed: 1, setup: (player_x: 420, wait: 100000, status: [(Stun, 200)]),
+        inputs: [(2, "cleanse"), (40, "right")], ticks: 42, expect: [Clear, EndX(470, 520)]),
+    (name: "석화는 이슬병으로 풀리지 않는다", seed: 1, setup: (player_x: 420, wait: 100000, status: [(Stone, 200)]),
+        inputs: [(2, "cleanse")], ticks: 20, expect: [EndX(420, 420)]),
+    (name: "기절해도 물약은 마실 수 있다", seed: 1, setup: (player_x: 420, wait: 100000, hp: Some(200), status: [(Stun, 200)]),
+        inputs: [(2, "potion")], ticks: 5, expect: [Hp(700, 700)]),
+    (name: "이슬병을 쓴 뒤 잠깐은 새로 걸리지 않는다", seed: 1, setup: (player_x: 500, boss_x: 900, pattern: Some("pollen"), wait: 1, status: [(Dark, 400)]),
+        inputs: [(40, "none"), (2, "cleanse")], ticks: 100, expect: [HitBy("pollen"), Clear]),
+
+    // 보스의 몸
+    (name: "보스 몸에 닿으면 아프고 밀려난다", seed: 1, setup: (player_x: 640, boss_x: 700, wait: 100000),
+        inputs: [(40, "right")], ticks: 40, expect: [Touched, Hp(880, 880)]),
+    (name: "과열된 보스에게는 붙어도 된다", seed: 1, setup: (player_x: 640, boss_x: 700, overheat: Some(300)),
+        inputs: [(60, "right")], ticks: 60, expect: [Hp(1000, 1000), EndX(740, 780)]),
+    (name: "묶인 보스에게는 붙어도 된다", seed: 1, setup: (player_x: 640, boss_x: 700, wait: 100000),
+        inputs: [(2, "bind"), (30, "none"), (60, "right")], ticks: 92, expect: [Bound(true), Hp(1000, 1000)]),
+    (name: "가만히 있으면 보스가 걸어와 몸으로 밀치지 않는다", greenhouse: true, seed: 3, setup: (player_x: 1200, boss_x: 1700, wait: 100000),
+        inputs: [], ticks: 600, expect: [NotHit]),
+
+    (name: "구석을 막고 있으면 물러난 뒤에 공격한다", greenhouse: true, seed: 1, setup: (player_x: 60, boss_x: 160, pattern: Some("pots"), wait: 1),
+        inputs: [], ticks: 60, expect: [NotHit, BossAway(180, 400)]),
+
+    // 이어 뛰기
+    (name: "윗점프 뒤에 더블 점프가 이어진다", seed: 1, setup: (player_x: 500, wait: 100000),
+        inputs: [(3, "jump"), (6, "none"), (3, "up+jump"), (10, "none"), (3, "right+jump")], ticks: 40, expect: [EndX(600, 760), PeakY(150, 260), Faster(300)]),
+    (name: "더블 점프 뒤에 윗점프가 이어진다", seed: 1, setup: (player_x: 500, wait: 100000),
+        inputs: [(3, "jump"), (6, "none"), (3, "right+jump"), (6, "none"), (3, "up+jump")], ticks: 40, expect: [EndX(545, 700), PeakY(150, 280)]),
+]

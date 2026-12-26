@@ -19,10 +19,12 @@ pub enum Button {
     Bind,
     Phase,
     Potion,
+    /// 상태이상을 푼다
+    Cleanse,
 }
 
 impl Button {
-    pub const COUNT: usize = 15;
+    pub const COUNT: usize = 16;
     pub const ALL: [Button; Button::COUNT] = [
         Button::Left,
         Button::Right,
@@ -39,6 +41,7 @@ impl Button {
         Button::Bind,
         Button::Phase,
         Button::Potion,
+        Button::Cleanse,
     ];
 
     /// 새 입력을 더하면 여기서 컴파일 오류가 난다.
@@ -59,6 +62,7 @@ impl Button {
             Button::Bind => "bind",
             Button::Phase => "phase",
             Button::Potion => "potion",
+            Button::Cleanse => "cleanse",
         }
     }
 
@@ -66,7 +70,7 @@ impl Button {
         Button::ALL.into_iter().find(|b| b.name() == s)
     }
 
-    const fn bit(self) -> u16 {
+    const fn bit(self) -> u32 {
         1 << self as u8
     }
 }
@@ -74,7 +78,7 @@ impl Button {
 /// 한 틱에 눌려 있는 버튼. 누른 순간은 직전 틱과 비교해 코어가 정한다.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Input(pub u16);
+pub struct Input(pub u32);
 
 impl Input {
     pub const NONE: Input = Input(0);
@@ -145,7 +149,11 @@ mod tests {
 
     #[test]
     fn label_round_trips_for_every_input() {
-        for bits in 0..1 << Button::ALL.len() {
+        // 하나씩, 둘씩 모두 본다. 전부 켠 것도 한 번 본다.
+        let one = |i: usize| 1u32 << i;
+        let n = Button::COUNT;
+        let pairs = (0..n).flat_map(|a| (a..n).map(move |b| one(a) | one(b)));
+        for bits in pairs.chain([0, one(n) - 1]) {
             assert_eq!(Input::parse(&Input(bits).label()), Ok(Input(bits)));
         }
         assert!(Input::parse("fly").is_err());

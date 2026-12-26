@@ -1,7 +1,7 @@
 //! 데이터로 적은 패턴을 전조와 판정으로 펼치는 보스 엔진.
 use crate::{
     Content, Event, Rect, State,
-    content::{Damage, Shape},
+    content::{Damage, Push, Shape},
     geom::{px, vel},
     skill,
     state::{BossMode, Hazard},
@@ -20,26 +20,36 @@ pub fn act(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
             .map(|i| i as u8);
         ev.push(Event::Phase { phase });
     }
-    s.boss.bind_resist = (s.boss.bind_resist - 1).max(0);
     if s.boss.bound > 0 {
         s.boss.bound -= 1;
+        if s.boss.bound == 0 {
+            s.player.touch_guard = s.player.touch_guard.max(b.touch.grace);
+        }
         // 묶여 있어도 과열은 식는다. 그래야 두 배 피해 시간이 늘어나지 않는다.
         if let BossMode::Overheat { left } = &mut s.boss.mode {
             *left = (*left - 1).max(1);
         }
         return;
     }
+    s.boss.bind_resist = (s.boss.bind_resist - 1).max(0);
     match s.boss.mode {
         BossMode::Idle { left } if left > 1 => {
             let d = s.boss.target_x - s.boss.x;
             let far = (s.boss.x + px(b.w) / 2 - s.player.x).abs() > px(b.chase_from);
-            let v = vel(if far { b.chase_speed } else { b.walk_speed });
-            s.boss.x += d.clamp(-v, v);
+            let hurry = far || room_at(c, s, s.boss.x) < px(b.corner);
+            let v = vel(if hurry { b.chase_speed } else { b.walk_speed });
+            let to = s.boss.x + d.clamp(-v, v);
+            // 제 발로 걸어와 몸으로 밀치지는 않는다. 등불잡이 앞에서 멈춘다.
+            let me = s.player_rect(c).grow(px(6));
+            if !State::body(c, to).overlaps(&me) || State::body(c, s.boss.x).overlaps(&me) {
+                s.boss.x = to;
+            }
             s.boss.mode = BossMode::Idle { left: left - 1 };
         }
-        // 화면 밖에서 공격을 시작하지 않게, 멀면 먼저 다가온다.
+        // 화면 밖에서 공격을 시작하지 않게, 멀면 먼저 다가온다. 구석을 막고 있으면 먼저 물러난다.
         BossMode::Idle { .. }
-            if (s.boss.x + px(b.w) / 2 - s.player.x).abs() > px(b.cast_within) =>
+            if (s.boss.x + px(b.w) / 2 - s.player.x).abs() > px(b.cast_within)
+                || room_at(c, s, s.boss.x) < px(b.corner) =>
         {
             idle(c, s)
         }
@@ -69,7 +79,20 @@ pub fn act(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
         BossMode::Overheat { left } if left > 1 => {
             s.boss.mode = BossMode::Overheat { left: left - 1 }
         }
-        BossMode::Recover { .. } | BossMode::Overheat { .. } => idle(c, s),
+        BossMode::Overheat { .. } => {
+            s.player.touch_guard = s.player.touch_guard.max(b.touch.grace);
+            idle(c, s)
+        }
+        BossMode::Recover { .. } => idle(c, s),
+    }
+}
+
+/// 보스가 x에 있을 때, 등불잡이가 있는 쪽 벽과 보스 몸 사이의 너비
+fn room_at(c: &Content, s: &State, x: i32) -> i32 {
+    if s.player.x < x + px(c.boss.w) / 2 {
+        x
+    } else {
+        px(c.stage.width) - x - px(c.boss.w)
     }
 }
 
@@ -77,7 +100,16 @@ fn idle(c: &Content, s: &mut State) {
     let b = &c.boss;
     // 등불잡이 곁의 아무 데나. 넓은 맵에서도 싸움이 이어지게 한다.
     let near = s.player.x - px(b.w) / 2 + s.rng.range(-px(b.chase_from), px(b.chase_from));
-    s.boss.target_x = near.clamp(px(b.margin), px(c.stage.width - b.margin - b.w));
+    let mut to = near;
+    if room_at(c, s, s.boss.x) < px(b.corner) || room_at(c, s, to) < px(b.corner) {
+        // 등불잡이가 있는 쪽에 자리를 비워 준다.
+        to = if s.player.x < s.boss.x + px(b.w) / 2 {
+            to.max(px(b.corner))
+        } else {
+            to.min(px(c.stage.width - b.corner - b.w))
+        };
+    }
+    s.boss.target_x = to.clamp(px(b.margin), px(c.stage.width - b.margin - b.w));
     s.boss.mode = BossMode::Idle {
         left: b.phases[s.boss.phase as usize].gap,
     };
@@ -115,6 +147,9 @@ fn cast(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
         }
     }
 }
+
+/// 안전한 자리 하나는 이 거리(픽셀) 안에 있다
+const NEAR: i32 = 300;
 
 /// 공격 모양을 사각형들로 편다: (자리, 가로 속도, 세로 속도, 판정 시간)
 fn lay_out(c: &Content, s: &mut State, shape: &Shape) -> Vec<(Rect, i32, i32, i32)> {
@@ -182,7 +217,20 @@ fn lay_out(c: &Content, s: &mut State, shape: &Shape) -> Vec<(Rect, i32, i32, i3
             }
         }
         Shape::Safe { count, w, active } => {
+            // 하나는 늘 뛰어갈 수 있는 거리에 내려온다.
             let mut safe = slots(c, s, *count, *w, false);
+            let me = s.player.x / px(1);
+            let away = |x: i32| (x + w / 2 - me).abs();
+            if safe.iter().all(|x| away(*x) > NEAR) {
+                let base = safe[0].rem_euclid(*w);
+                let close: Vec<i32> = (0..=(c.stage.width - w - base) / w)
+                    .map(|i| base + i * w)
+                    .filter(|x| (60..=NEAR).contains(&away(*x)))
+                    .collect();
+                if !close.is_empty() {
+                    safe[0] = close[s.rng.below(close.len() as u32) as usize];
+                }
+            }
             safe.sort_unstable();
             let mut x = 0;
             for i in safe {
@@ -297,8 +345,6 @@ pub fn hazards_hit(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
         return;
     }
     let damage = a.damage.amount(c.spec.hp).min(p.hp);
-    p.hp -= damage;
-    p.hits_taken += 1;
     p.invuln = c.rules.hurt_invuln;
     ev.push(Event::PlayerHit {
         pattern: h.pattern,
@@ -309,18 +355,27 @@ pub fn hazards_hit(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
         0 => 1,
         d => d,
     };
-    if a.push.x != 0 || a.push.y != 0 {
+    hurt(c, s, damage, a.push, dir, ev);
+    if let Some((kind, ticks)) = a.status
+        && s.player.down == 0
+        && skill::afflict(&mut s.player, kind, shorter(c, ticks))
+    {
+        ev.push(Event::Status { kind });
+    }
+}
+
+/// 체력을 깎고 밀어낸다. 다 떨어지면 쓰러진다.
+fn hurt(c: &Content, s: &mut State, damage: i32, push: Push, dir: i32, ev: &mut Vec<Event>) {
+    let p = &mut s.player;
+    p.hp -= damage;
+    p.hits_taken += 1;
+    if push.x != 0 || push.y != 0 {
         p.cast = None;
         p.dash = 0;
         // 버티면 하던 동작은 끊겨도 제자리에 선다.
         if (s.dice.below(1000) as i32) >= c.spec.stance {
-            crate::physics::shove(p, dir * vel(a.push.x), vel(a.push.y));
+            crate::physics::shove(p, dir * vel(push.x), vel(push.y));
         }
-    }
-    if let Some((kind, ticks)) = a.status
-        && skill::afflict(p, kind, shorter(c, ticks))
-    {
-        ev.push(Event::Status { kind });
     }
     if p.hp == 0 {
         p.lives -= 1;
@@ -329,4 +384,22 @@ pub fn hazards_hit(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
         p.dash = 0;
         ev.push(Event::Down { lives: p.lives });
     }
+}
+
+/// 보스의 몸에 닿으면 조금 아프고 밀려난다. 이것으로는 다른 공격을 넘길 무적이 생기지 않는다.
+pub fn touch(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
+    let p = &s.player;
+    if p.invuln > 0 || p.shield > 0 || p.touch_guard > 0 || p.down > 0 {
+        return;
+    }
+    let Some(body) = s.touch_rect(c) else { return };
+    if !body.overlaps(&s.player_rect(c)) {
+        return;
+    }
+    let t = c.boss.touch;
+    let damage = t.damage.amount(c.spec.hp).min(p.hp);
+    let dir = if p.x < body.center_x() { -1 } else { 1 };
+    s.player.touch_guard = t.every;
+    ev.push(Event::Touch { damage });
+    hurt(c, s, damage, t.push, dir, ev);
 }

@@ -29,6 +29,8 @@ pub struct Setup {
     pub status: Vec<(StatusKind, i32)>,
     /// 과열 상태로 시작한다(남은 틱)
     pub overheat: Option<i32>,
+    /// 다시 묶이기까지 남은 틱
+    pub bind_resist: Option<i32>,
 }
 
 impl Setup {
@@ -62,6 +64,9 @@ impl Setup {
                 .pattern_index(id)
                 .ok_or_else(|| format!("없는 패턴 id: {id}"))?;
             s.boss.queued = Some(i as u8);
+        }
+        if let Some(t) = self.bind_resist {
+            s.boss.bind_resist = t;
         }
         if let Some(left) = self.wait {
             s.boss.mode = BossMode::Idle { left };
@@ -131,6 +136,12 @@ pub enum Expect {
     Ends(Outcome),
     /// 끝났을 때 보스와 등불잡이 사이(픽셀, 양 끝 포함)
     BossAway(i32, i32),
+    /// 보스의 몸에 닿았다
+    Touched,
+    /// 끝났을 때 아무 상태이상도 없다
+    Clear,
+    /// 끝났을 때 보스가 묶여 있는 남은 틱(양 끝 포함)
+    BindLeft(i32, i32),
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -172,7 +183,7 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay, Content), Stri
     let hp = s.boss.hp;
     let (mut hit, mut blocked, mut saw) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let mut afflicted = Vec::new();
-    let (mut hot, mut fell, mut back, mut bound) = (false, false, false, None);
+    let (mut hot, mut fell, mut back, mut touched, mut bound) = (false, false, false, false, None);
     let mut fastest = 0;
     let mut peak = s.player.y;
     let mut failures = Vec::new();
@@ -183,6 +194,7 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay, Content), Stri
             match e {
                 Event::Status { kind } => afflicted.push(kind),
                 Event::Down { .. } => fell = true,
+                Event::Touch { .. } => touched = true,
                 Event::Respawn => back = true,
                 Event::Bind { ok } => bound = Some(ok),
                 Event::PlayerHit { pattern, .. } => {
@@ -241,6 +253,9 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay, Content), Stri
             Expect::EndX(a, b) => within(s.player.x, *a, *b),
             Expect::EndY(a, b) => within(s.player.y, *a, *b),
             Expect::PeakY(a, b) => within(peak, *a, *b),
+            Expect::Touched => touched,
+            Expect::Clear => s.player.status.iter().all(|t| *t == 0),
+            Expect::BindLeft(a, b) => (*a..=*b).contains(&s.boss.bound),
             Expect::Ends(o) => s.outcome == Some(*o),
             Expect::BossAway(a, b) => {
                 within((s.boss_rect(c).center_x() - s.player.x).abs(), *a, *b)

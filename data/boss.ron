@@ -9,9 +9,11 @@
     chase_from: 460,
     chase_speed: 230,
     cast_within: 640,
+    corner: 340,
     arena: 1200,
     margin: 60,
     opening: 90,
+    touch: (inset: 15, damage: Percent(120), push: (x: 260, y: 170), every: 60, grace: 40),
     overheat: (every: 4, ticks: 240, damage: 1600),
     phases: [
         (hp: 1000, gap: 60, telegraph: 1000,
