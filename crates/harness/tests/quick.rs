@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 
 use gt_core::{Content, Input, State, invariant, snapshot, step};
-use gt_harness::{Replay, data, evidence, run, scenario};
+use gt_harness::{Replay, data, evidence, run, scenario, sight::Sight};
 use proptest::prelude::*;
 
 fn root() -> PathBuf {
@@ -200,36 +200,38 @@ proptest! {
 }
 
 /// 어느 자리에서 시작해도, 등갓과 깜박임 없이 모든 패턴을 피할 길이 있다.
+/// 두 직업을 보통 난이도와 가장 어려운 난이도에서 모두 본다.
 #[test]
 fn every_pattern_can_be_escaped_from_anywhere() {
-    use gt_harness::{Setup, planner};
-    let c = content();
-    let n: u64 = std::env::var("GT_CASES").map_or(6, |v| v.parse().unwrap_or(6));
-    let jobs: Vec<_> = c
-        .boss
-        .phases
-        .iter()
-        .flat_map(|ph| {
+    use gt_harness::{Loadout, Setup, planner};
+    let book = data::book().unwrap();
+    let n: u64 = std::env::var("GT_CASES").map_or(3, |v| v.parse().unwrap_or(3));
+    let mut jobs = Vec::new();
+    for (job, level) in [(0, 1), (0, 3), (1, 1), (1, 3)] {
+        let l = Loadout {
+            job,
+            level,
+            ..Default::default()
+        };
+        let c = std::sync::Arc::new(book.fit(&l).unwrap());
+        for ph in &c.boss.phases {
             let hp = (ph.hp as i64 * c.boss.hp as i64 / 1000) as i32;
-            let ids = ph
-                .weights
-                .iter()
-                .map(|w| w.0.clone())
-                .chain(ph.enter.clone());
-            ids.map(move |id| (hp, id))
-        })
-        .collect();
+            for id in ph.weights.iter().map(|w| &w.0).chain(&ph.enter) {
+                jobs.extend((0..n).map(|k| (l, c.clone(), hp, id.clone(), k)));
+            }
+        }
+    }
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
     let bad: Vec<String> = std::thread::scope(|sc| {
-        let hs: Vec<_> = jobs
-            .iter()
-            .map(|(hp, id)| {
-                let c = &c;
+        let hs: Vec<_> = (0..threads)
+            .map(|t| {
+                let mine = jobs.iter().skip(t).step_by(threads);
                 sc.spawn(move || {
-                    let mut bad = Vec::new();
-                    for k in 0..n {
-                        let x = 60 + (k * 397 % 1080) as i32;
-                        let y = [0, 62, 132][k as usize % 3];
-                        let boss_x = 60 + (k * 211 % 990) as i32;
+                    mine.filter_map(|(l, c, hp, id, k)| {
+                        let k = *k;
+                        let x = 60 + (k * 877 % 2880) as i32;
+                        let y = [0, 62, 268, 132, 400][k as usize % 5];
+                        let boss_x = (x - 500 + (k * 211 % 1000) as i32).clamp(60, 2840);
                         let mut s = Setup {
                             player_x: Some(x),
                             player_y: Some(y),
@@ -241,20 +243,70 @@ fn every_pattern_can_be_escaped_from_anywhere() {
                         }
                         .state(c, k)
                         .unwrap();
-                        step(c, &mut s, Input::NONE);
                         // 보고 움직이기까지 0.2초는 가만히 있는다.
-                        for _ in 0..12 {
+                        for _ in 0..13 {
                             step(c, &mut s, Input::NONE);
                         }
-                        if planner::escape(c, &s).is_none() {
-                            bad.push(format!("{id} 체력 {hp} 시드 {k} x {x} y {y} 보스 {boss_x}"));
-                        }
-                    }
-                    bad
+                        planner::escape(c, &s).is_none().then(|| {
+                            format!("{l:?} {id} 체력 {hp} 시드 {k} x {x} y {y} 보스 {boss_x}")
+                        })
+                    })
+                    .collect::<Vec<_>>()
                 })
             })
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+/// 화면 밖의 보스는 방향만 알 수 있고, 화면 밖 공격은 가까이 오기 전까지 보이지 않는다.
+#[test]
+fn eyes_stop_at_the_edge_of_the_screen() {
+    use gt_core::view;
+    let c = content();
+    let place = |boss_x| {
+        gt_harness::Setup {
+            player_x: Some(400),
+            boss_x: Some(boss_x),
+            pattern: Some("pots".into()),
+            wait: Some(1),
+            ..Default::default()
+        }
+        .state(&c, 1)
+        .unwrap()
+    };
+    let (near, far, farther) = (place(700), place(2000), place(2600));
+    let (n, a, b) = (
+        Sight::of(&c, &near),
+        Sight::of(&c, &far),
+        Sight::of(&c, &farther),
+    );
+    assert!(n.boss_seen && !a.boss_seen && !b.boss_seen);
+    assert_eq!(a.boss, b.boss, "보이지 않으면 거리를 알 수 없다");
+
+    // 기록 속의 모든 순간에, 봇이 본 공격은 화면에 걸쳐 있거나 화면으로 들어올 공격뿐이다.
+    let r = run::fight(
+        &c,
+        5,
+        run::make_bot("rule", 5, 12).unwrap().as_mut(),
+        "rule",
+    )
+    .1;
+    let mut s = State::new(&c, 5);
+    let mut hidden = 0;
+    for i in r.iter_inputs() {
+        step(&c, &mut s, i);
+        let eye = view::window(&c, s.player.x, s.player.y);
+        assert!(eye.x >= 0 && eye.right() <= gt_core::px(c.stage.width));
+        assert!(
+            s.player_rect(&c).overlaps(&eye),
+            "등불잡이는 늘 화면 안에 있다"
+        );
+        hidden += s.hazards.iter().filter(|h| h.seen()).count() - Sight::of(&c, &s).hazards.len();
+    }
+    assert!(
+        hidden > 0,
+        "화면 밖 공격이 한 번도 없으면 이 시험이 아무것도 보지 못한다"
+    );
 }

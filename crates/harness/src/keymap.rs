@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, path::Path};
 use gt_core::Button;
 
 /// (파일에 적는 이름, 화면에 보이는 이름)
-pub const KEYS: [(&str, &str); 68] = [
+pub const KEYS: [(&str, &str); 66] = [
     ("ArrowLeft", "←"),
     ("ArrowRight", "→"),
     ("ArrowUp", "↑"),
@@ -66,8 +66,6 @@ pub const KEYS: [(&str, &str); 68] = [
     ("Numpad7", "숫자판 7"),
     ("Numpad8", "숫자판 8"),
     ("Numpad9", "숫자판 9"),
-    ("F2", "F2"),
-    ("F3", "F3"),
     ("F4", "F4"),
     ("F5", "F5"),
     ("F6", "F6"),

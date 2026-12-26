@@ -3,15 +3,19 @@ use gt_core::{
     content::StatusKind,
     geom::px,
     state::{BossMode, Hazard, Player},
+    view,
 };
 use serde::Serialize;
 
 /// 화면에 그려지는 정보만 담는다. 난수, 다음 패턴, 보스가 쉬는 남은 시간은 없다.
+/// 맵이 넓어도 카메라에 잡히는 것만 본다. 화면 밖의 보스는 어느 쪽인지만 안다.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Sight {
     pub tick: u32,
     pub player: Player,
     pub boss: Rect,
+    /// 거짓이면 boss는 화면 끝에 붙여 둔 자리다
+    pub boss_seen: bool,
     pub boss_hp: i32,
     pub phase: i32,
     pub look: Look,
@@ -34,24 +38,44 @@ impl Sight {
     pub fn of(c: &Content, s: &State) -> Self {
         let r = px(c.rules.dark_radius);
         let dark = s.player.has(StatusKind::Dark);
+        let eye = view::window(c, s.player.x, s.player.y);
+        let mut boss = s.boss_rect(c);
+        let boss_seen = boss.overlaps(&eye);
+        if !boss_seen {
+            boss.x = boss.x.clamp(eye.x - boss.w, eye.right());
+        }
+        let shown = |h: &Hazard| {
+            let mut r = h.rect;
+            if h.vy < 0 {
+                // 떨어지는 화분은 화면 위에 있어도 바닥 표시가 보인다.
+                r.h = (r.top() - eye.y).max(r.h);
+                r.y = r.y.min(eye.y);
+            } else if h.vx != 0 && h.delay > 0 {
+                // 옆에서 오는 공격은 지나갈 길 전체가 미리 보인다.
+                return h.rect.y < eye.top() && h.rect.top() > eye.y;
+            }
+            r.overlaps(&eye)
+        };
         let near =
             |h: &Hazard| !dark || (h.rect.x < s.player.x + r && h.rect.right() > s.player.x - r);
         Sight {
             tick: s.tick,
             player: s.player.clone(),
-            boss: s.boss_rect(c),
+            boss,
+            boss_seen,
             boss_hp: s.boss.hp,
             phase: s.boss.phase as i32,
             look: match s.boss.mode {
+                _ if !boss_seen => Look::Calm,
                 BossMode::Idle { .. } | BossMode::Recover { .. } => Look::Calm,
                 BossMode::Cast { .. } => Look::Casting,
                 BossMode::Overheat { left } => Look::Overheat { left },
             },
-            bound: s.boss.bound,
+            bound: if boss_seen { s.boss.bound } else { 0 },
             hazards: s
                 .hazards
                 .iter()
-                .filter(|h| h.seen() && near(h))
+                .filter(|h| h.seen() && shown(h) && near(h))
                 .copied()
                 .collect(),
         }

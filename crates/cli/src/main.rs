@@ -8,7 +8,7 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use gt_core::{Content, State, step};
-use gt_harness::{Replay, data, diff::diff, evidence, run, scenario};
+use gt_harness::{Book, Loadout, Replay, data, diff::diff, evidence, lab, run, scenario};
 use serde_json::{Value, json};
 
 #[derive(Parser)]
@@ -20,6 +20,9 @@ struct Cli {
     /// 실패 증거를 남길 폴더
     #[arg(long, global = true, default_value = "evidence")]
     evidence: PathBuf,
+    /// 직업, 무기, 외투, 장화, 장신구, 난이도의 번호. 예: 1,1,0,2,0,2
+    #[arg(long, global = true)]
+    loadout: Option<String>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -35,6 +38,20 @@ enum Cmd {
         /// 기록 파일이나 폴더
         #[arg(required = true)]
         paths: Vec<PathBuf>,
+    },
+    /// 전략이 다른 봇들을 같은 시드에서 견줘 순위를 매긴다
+    Lab {
+        #[arg(long, default_value = "0..40")]
+        seeds: String,
+        /// 늦게 보는 틱
+        #[arg(long, default_value_t = 18)]
+        delay: usize,
+        /// 새 판단 대신 하던 동작을 이어 갈 확률(천분율)
+        #[arg(long, default_value_t = 500)]
+        slip: u32,
+        /// 전략마다 가장 잘한 판을 저장할 폴더
+        #[arg(long)]
+        save: Option<PathBuf>,
     },
     /// 원하는 틱의 화면을 PNG로 저장한다. GPU가 필요 없다
     Shot(ShotArgs),
@@ -119,19 +136,71 @@ fn main() -> ExitCode {
 }
 
 fn go(cli: &Cli) -> Result<(Value, bool), String> {
-    let c = match &cli.data {
+    let book = match &cli.data {
         Some(d) => data::load(d)?,
-        None => data::builtin()?,
+        None => data::book()?,
     };
+    let pick = loadout(cli)?;
+    let c = book.fit(&pick)?;
     match &cli.cmd {
         Cmd::Run(a) => match &a.scenario {
             Some(p) => run_scenarios(cli, &c, p, a.save.as_deref()),
-            None => run_bot(cli, &c, a),
+            None => run_bot(cli, &c, pick, a),
         },
-        Cmd::State(a) => state(&c, a),
-        Cmd::Replay { paths } => replay(cli, &c, paths),
-        Cmd::Shot(a) => shot(&c, a),
+        Cmd::State(a) => state(&book, a),
+        Cmd::Replay { paths } => replay(cli, &book, paths),
+        Cmd::Shot(a) => shot(&book, a),
+        Cmd::Lab {
+            seeds: s,
+            delay,
+            slip,
+            save,
+        } => {
+            let h = lab::Human {
+                delay: *delay,
+                slip: *slip,
+            };
+            compare(&book, &c, pick, s, h, save.as_deref())
+        }
     }
+}
+
+/// "직업,무기,외투,장화,장신구,난이도" 번호
+fn loadout(cli: &Cli) -> Result<Loadout, String> {
+    let Some(t) = &cli.loadout else {
+        return Ok(Loadout::default());
+    };
+    let n: Vec<u8> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let [job, a, b, c, d, level] = n[..] else {
+        return Err(format!("--loadout은 번호 여섯 개: {t}"));
+    };
+    Ok(Loadout {
+        job,
+        gear: [a, b, c, d],
+        level,
+    })
+}
+
+fn compare(
+    book: &Book,
+    c: &Content,
+    l: Loadout,
+    range: &str,
+    h: lab::Human,
+    save: Option<&Path>,
+) -> Result<(Value, bool), String> {
+    let rows = lab::compare(c, l, seeds(range)?, h);
+    if let Some(d) = save {
+        for r in &rows {
+            if let Some(b) = &r.best {
+                b.save(&d.join(format!("{}.json", r.name)))?;
+            }
+        }
+    }
+    Ok((
+        json!({ "loadout": book.describe(&l), "seeds": range, "delay": h.delay, "slip": h.slip, "strategies": rows }),
+        true,
+    ))
 }
 
 fn run_scenarios(
@@ -177,7 +246,7 @@ fn seeds(s: &str) -> Result<std::ops::Range<u64>, String> {
     if r.is_empty() { Err(bad()) } else { Ok(r) }
 }
 
-fn run_bot(cli: &Cli, c: &Content, a: &RunArgs) -> Result<(Value, bool), String> {
+fn run_bot(cli: &Cli, c: &Content, pick: Loadout, a: &RunArgs) -> Result<(Value, bool), String> {
     let name = a.bot.as_deref().unwrap_or("rule");
     let clock = Instant::now();
     let mut all = Vec::new();
@@ -185,6 +254,7 @@ fn run_bot(cli: &Cli, c: &Content, a: &RunArgs) -> Result<(Value, bool), String>
     for seed in seeds(&a.seeds)? {
         let mut bot = run::make_bot(name, seed, a.delay)?;
         let (f, rec) = run::fight(c, seed, bot.as_mut(), name);
+        let rec = rec.with(pick);
         if let Some(d) = &a.save {
             rec.save(&d.join(format!("{name}-{seed}.json")))?;
         }
@@ -226,8 +296,9 @@ fn run_bot(cli: &Cli, c: &Content, a: &RunArgs) -> Result<(Value, bool), String>
     Ok((v, ok))
 }
 
-fn state(c: &Content, a: &StateArgs) -> Result<(Value, bool), String> {
+fn state(book: &Book, a: &StateArgs) -> Result<(Value, bool), String> {
     let r = Replay::load(&a.replay)?;
+    let c = &book.fit(&r.loadout)?;
     let val = |s: &State| serde_json::to_value(s).map_err(|e| e.to_string());
     let last = a.until.unwrap_or(a.at).max(a.at);
     if last > r.len() {
@@ -254,7 +325,7 @@ fn state(c: &Content, a: &StateArgs) -> Result<(Value, bool), String> {
     ))
 }
 
-fn replay(cli: &Cli, c: &Content, paths: &[PathBuf]) -> Result<(Value, bool), String> {
+fn replay(cli: &Cli, book: &Book, paths: &[PathBuf]) -> Result<(Value, bool), String> {
     let mut files = Vec::new();
     for p in paths {
         if p.is_dir() {
@@ -275,6 +346,7 @@ fn replay(cli: &Cli, c: &Content, paths: &[PathBuf]) -> Result<(Value, bool), St
     let (mut ok, mut out) = (true, Vec::new());
     for f in files {
         let r = Replay::load(&f)?;
+        let c = &book.fit(&r.loadout)?;
         let verdict = r.verify(c)?;
         let mut v = json!(verdict);
         v["file"] = json!(f);
@@ -299,8 +371,9 @@ fn replay(cli: &Cli, c: &Content, paths: &[PathBuf]) -> Result<(Value, bool), St
     Ok((json!({ "ok": ok, "replays": out }), ok))
 }
 
-fn shot(c: &Content, a: &ShotArgs) -> Result<(Value, bool), String> {
+fn shot(book: &Book, a: &ShotArgs) -> Result<(Value, bool), String> {
     let r = Replay::load(&a.replay)?;
+    let c = &book.fit(&r.loadout)?;
     if a.at > r.len() {
         return Err(format!("기록은 {}틱까지", r.len()));
     }

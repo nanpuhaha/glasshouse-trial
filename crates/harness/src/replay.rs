@@ -3,7 +3,7 @@ use std::{fmt::Write as _, path::Path};
 use gt_core::{CORE_VERSION, Content, Input, Outcome, State, snapshot, step};
 use serde::{Deserialize, Serialize};
 
-use crate::data;
+use crate::{data, kit::Loadout};
 
 /// 전투 기록. 시작 상태와 입력만으로 같은 전투를 다시 만든다.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -15,6 +15,9 @@ pub struct Replay {
     /// 누가 했는지: human, rule, random, ppo, scenario
     pub by: String,
     pub seed: u64,
+    /// 고른 직업, 장비, 난이도
+    #[serde(default)]
+    pub loadout: Loadout,
     /// 처음 상태의 스냅샷(16진수). 구간 연습처럼 중간에서 시작할 수도 있다.
     pub start: String,
     /// [버튼 비트, 이어진 틱 수]
@@ -61,17 +64,23 @@ pub fn from_hex(s: &str) -> Result<Vec<u8>, String> {
 impl Replay {
     pub fn start(c: &Content, seed: u64, s: &State, by: &str) -> Self {
         Replay {
-            format: 1,
+            format: 2,
             core_version: CORE_VERSION,
             data_version: data::version(c),
             by: by.into(),
             seed,
+            loadout: Loadout::default(),
             start: to_hex(&snapshot::save(s)),
             inputs: Vec::new(),
             hashes: String::new(),
             outcome: None,
             final_hash: String::new(),
         }
+    }
+
+    pub const fn with(mut self, l: Loadout) -> Self {
+        self.loadout = l;
+        self
     }
 
     pub fn push(&mut self, i: Input, after: &State) {
@@ -146,7 +155,7 @@ impl Replay {
 
     pub fn parse(text: &str) -> Result<Self, String> {
         let r: Replay = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if r.format != 1 {
+        if r.format != 2 {
             return Err(format!("모르는 기록 형식 {}", r.format));
         }
         Ok(r)

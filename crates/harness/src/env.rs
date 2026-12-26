@@ -36,7 +36,7 @@ const SLOTS: usize = 10;
 const SLOT: usize = 12;
 const PAST: usize = 3;
 const OWN: usize = 27 + 6 + 8 * 2 + StatusKind::COUNT;
-const FOE: usize = 9;
+const FOE: usize = 10;
 pub const OBS: usize = OWN + FOE + SLOTS * SLOT + PAST * Button::COUNT;
 
 #[derive(Clone, Copy, Debug)]
@@ -266,6 +266,7 @@ impl Env {
             part(left, c.boss.overheat.ticks),
             old.bound as f32 / 300.0,
             part(old.phase, c.boss.phases.len() as i32),
+            b(old.boss_seen),
         ]);
         // 늦게 본 만큼 앞으로 밀어 지금의 자리를 어림해 준다. 새로 나온 공격은 여전히 늦게 보인다.
         let lag = (now.tick - old.tick) as i32;
@@ -354,11 +355,12 @@ impl Batch {
         // 절반은 다른 자리와 다른 체력에서 시작해 순서를 외우지 못하게 한다.
         if r.below(2) == 0 {
             s.player.x = px(r.range(c.job.w, c.stage.width - c.job.w));
-            s.player.y = px([0, 90, 160][r.below(3) as usize]);
+            s.player.y = px([0, 90, 160, 300][r.below(4) as usize]);
             physics::place(c, &mut s.player);
             s.player.hp = r.range(c.spec.hp / 3, c.spec.hp);
             s.player.gauge = r.range(0, c.job.gauge_max);
-            s.boss.x = px(r.range(c.boss.margin, c.stage.width - c.boss.margin - c.boss.w));
+            let near = s.player.x / px(1) + r.range(-700, 700);
+            s.boss.x = px(near.clamp(c.boss.margin, c.stage.width - c.boss.margin - c.boss.w));
             s.boss.target_x = s.boss.x;
             s.boss.hp = r.range(c.boss.hp / 10, c.boss.hp);
             s.boss.phase = s.phase_by_hp(c) as u8;
@@ -486,7 +488,7 @@ mod tests {
         let c = data::builtin().unwrap();
         let mut b = Batch::evaluation(c.clone(), LIMITS, &[7, 8], "random");
         let mut r = Rng::new(3);
-        for _ in 0..3000 {
+        for _ in 0..3700 {
             let a: Vec<Action> = (0..2)
                 .map(|_| ACTIONS.map(|n| r.below(n as u32) as i64))
                 .collect();

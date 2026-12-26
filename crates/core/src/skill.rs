@@ -246,7 +246,7 @@ fn skills(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
         p.buffers[k.button as usize] = 0;
         p.mp -= k.mp;
         p.gauge -= k.gauge;
-        p.skill_cd[i] = (k.cooldown as i64 * (1000 - c.spec.cooldown_cut) as i64 / 1000) as i32;
+        p.skill_cd[i] = c.spec.cooldown(k.cooldown);
         ev.push(Event::Skill { skill: i as u8 });
         if k.instant {
             for e in &k.effects {

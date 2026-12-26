@@ -1,0 +1,21 @@
+// 카메라가 따라다니는 넓은 온실에서 본다. 한 화면(1280)보다 멀리 떨어진 자리에서 시작한다.
+[
+    (name: "멀면 공격하지 않고 먼저 쫓아온다", greenhouse: true, seed: 1, setup: (player_x: 300, boss_x: 2400, wait: 1),
+        inputs: [], ticks: 380, expect: [NotHit, BossAway(640, 1000)]),
+    (name: "쫓아와서 화면에 들어오면 공격한다", greenhouse: true, seed: 1, setup: (player_x: 300, boss_x: 2400, pattern: Some("pots"), wait: 1),
+        inputs: [], ticks: 700, expect: [Saw("pots"), BossAway(0, 700)]),
+    (name: "가까우면 보스가 멀리 달아나지 않는다", greenhouse: true, seed: 1, setup: (player_x: 1500, boss_x: 1700, wait: 100000),
+        inputs: [], ticks: 300, expect: [BossAway(0, 520)]),
+    (name: "맵 왼쪽 끝에 있어도 화분이 따라 떨어진다", greenhouse: true, seed: 1, setup: (player_x: 120, boss_x: 500, pattern: Some("pots"), wait: 1),
+        inputs: [], ticks: 160, expect: [HitBy("pots")]),
+    (name: "맵 오른쪽 끝에 있어도 화분이 따라 떨어진다", greenhouse: true, seed: 1, setup: (player_x: 2940, boss_x: 2500, pattern: Some("pots"), wait: 1),
+        inputs: [], ticks: 160, expect: [HitBy("pots")]),
+    (name: "구름다리까지 뜨거운 햇살이 닿는다", greenhouse: true, seed: 1, setup: (player_x: 1300, player_y: 270, boss_x: 1500, pattern: Some("sun"), wait: 1),
+        inputs: [], ticks: 120, expect: [Saw("sun"), HitBy("sun")]),
+    (name: "바닥에서 구름다리까지 사다리로 오른다", greenhouse: true, seed: 1, setup: (player_x: 1200, player_y: 132, boss_x: 1560, wait: 100000),
+        inputs: [(150, "up")], ticks: 170, expect: [EndY(268, 268)]),
+    (name: "구름다리에서 아래 점프로 내려온다", greenhouse: true, seed: 1, setup: (player_x: 1600, player_y: 262, boss_x: 1560, wait: 100000),
+        inputs: [(3, "down+jump")], ticks: 60, expect: [EndY(0, 0)]),
+    (name: "오른쪽 끝 벽에서 멈춘다", greenhouse: true, seed: 1, setup: (player_x: 2980, player_y: 44, boss_x: 1560, wait: 100000),
+        inputs: [(60, "right+dash")], ticks: 60, expect: [EndX(2986, 2986)]),
+]

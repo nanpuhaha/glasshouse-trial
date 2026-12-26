@@ -131,13 +131,10 @@ pub fn paint(
     mut labels: Query<LabelParts, With<Label>>,
     mut commands: Commands,
 ) {
-    let alpha = if g.paused {
-        1.0
-    } else {
-        (g.clock * f64::from(gt_core::TICKS_PER_SEC)).min(1.0) as f32
-    };
+    let alpha = g.alpha();
     let o = Options {
-        ui: !g.help && g.setting.is_none(),
+        ui: !g.covered(),
+        camera: Some(g.cam),
         boxes: g.boxes,
         boss_flash: g.boss_flash,
         player_flash: g.player_flash,
@@ -146,7 +143,7 @@ pub fn paint(
     };
     let mut scene = gt_view::draw(&g.s.content, &g.s.prev, &g.s.cur, alpha, &o);
     if let Some(gh) = g.s.ghost.as_ref().filter(|x| !x.done()) {
-        gt_view::ghost(&mut scene, &g.s.content, &gh.prev, &gh.cur, alpha);
+        gt_view::ghost(&mut scene, &g.s.content, &gh.prev, &gh.cur, alpha, g.cam);
     }
     for p in &g.pops {
         let up = p.age * 46.0;
@@ -156,7 +153,14 @@ pub fn paint(
             (18.0, gt_view::Color::hex(0xff_ff_ff))
         };
         let fade = (1.6 - p.age * 2.0).clamp(0.0, 1.0);
-        scene.text(p.x, p.y - up, size, Align::Center, col.a(fade), &p.text);
+        scene.text(
+            p.x - g.cam[0],
+            gt_view::sy(p.y) + g.cam[1] - up,
+            size,
+            Align::Center,
+            col.a(fade),
+            &p.text,
+        );
     }
     let look = overlay::Look {
         speed: SPEEDS[g.speed],
@@ -164,6 +168,8 @@ pub fn paint(
         help: g.help,
         keys: &g.keys,
         setting: g.setting,
+        setup: g.setup,
+        lab: g.lab.open.then_some(&g.lab),
         note: &g.note,
     };
     overlay::draw(&mut scene, &g.s, &look);

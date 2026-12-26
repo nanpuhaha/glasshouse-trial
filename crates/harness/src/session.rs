@@ -1,13 +1,16 @@
 //! 플레이 화면의 진행. 직접 하기, 기록 보기, 구간 반복을 다룬다. 그리기와 키보드는 모른다.
 use gt_core::{Content, Event, Input, State, step};
 
-use crate::replay::Replay;
+use crate::{Book, Loadout, replay::Replay};
 
 /// 구간 하나의 길이. 이만큼 맞지 않고 버티면 성공으로 센다.
 pub const LOOP_TICKS: u32 = 360;
 const AFTER_HIT: u32 = 40;
 
 pub struct Session {
+    pub book: Book,
+    /// 지금 판의 직업, 장비, 난이도
+    pub loadout: Loadout,
     pub content: Content,
     pub prev: State,
     pub cur: State,
@@ -78,9 +81,25 @@ impl Watch {
 
 impl Session {
     pub fn play(content: Content, seed: u64) -> Self {
+        Self::start(
+            Book::fixed(content.clone()),
+            Loadout::default(),
+            content,
+            seed,
+        )
+    }
+
+    pub fn open(book: Book, loadout: Loadout, seed: u64) -> Result<Self, String> {
+        let c = book.fit(&loadout)?;
+        Ok(Self::start(book, loadout, c, seed))
+    }
+
+    fn start(book: Book, loadout: Loadout, content: Content, seed: u64) -> Self {
         let cur = State::new(&content, seed);
-        let rec = Replay::start(&content, seed, &cur, "human");
+        let rec = Replay::start(&content, seed, &cur, "human").with(loadout);
         Session {
+            book,
+            loadout,
             prev: cur.clone(),
             cur,
             rec,
@@ -94,11 +113,20 @@ impl Session {
     }
 
     pub fn restart(&mut self, seed: u64) {
-        *self = Session::play(self.content.clone(), seed);
+        *self = Self::start(self.book.clone(), self.loadout, self.content.clone(), seed);
+    }
+
+    /// 도전 설정을 바꾸고 새로 시작한다.
+    pub fn equip(&mut self, l: Loadout, seed: u64) -> Result<(), String> {
+        *self = Self::open(self.book.clone(), l, seed)?;
+        Ok(())
     }
 
     pub fn watch(&mut self, replay: Replay) -> Result<(), String> {
         let start = replay.initial()?;
+        // 기록이 쓰던 직업, 장비, 난이도로 바꿔서 본다.
+        self.content = self.book.fit(&replay.loadout)?;
+        self.loadout = replay.loadout;
         self.seed = replay.seed;
         self.set(start);
         self.drill = None;
@@ -177,7 +205,7 @@ impl Session {
             self.ghost = Some(self.shadow(w));
         }
         let start = self.cur.clone();
-        self.rec = Replay::start(&self.content, self.seed, &start, "human");
+        self.rec = Replay::start(&self.content, self.seed, &start, "human").with(self.loadout);
         self.drill = Some(Drill {
             start,
             ghost: self.ghost.clone(),
@@ -209,7 +237,7 @@ impl Session {
         };
         self.ghost = Some(self.shadow(w));
         self.drill = None;
-        self.rec = Replay::start(&self.content, self.seed, &self.cur, "human");
+        self.rec = Replay::start(&self.content, self.seed, &self.cur, "human").with(self.loadout);
         Ok(())
     }
 
@@ -220,7 +248,7 @@ impl Session {
         d.back_in = None;
         let s = d.start.clone();
         self.ghost.clone_from(&d.ghost);
-        self.rec = Replay::start(&self.content, self.seed, &s, "human");
+        self.rec = Replay::start(&self.content, self.seed, &s, "human").with(self.loadout);
         self.set(s);
     }
 

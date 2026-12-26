@@ -16,7 +16,7 @@ fn frame_of(s: &mut Scene, r: &gt_core::Rect, c: Color) {
     s.frame(sx(x), sy(y + h), w, h, 2.0, c);
 }
 
-pub fn boxes(s: &mut Scene, c: &Content, st: &State) {
+pub fn boxes(s: &mut Scene, c: &Content, st: &State, cam: [f32; 2]) {
     frame_of(s, &st.player_rect(c), Color::hex(0x5c_f0_9a));
     frame_of(s, &st.boss_rect(c), Color::hex(0xff_f0_5c));
     // 전조는 노란 얇은 테두리와 남은 틱, 판정은 붉은 굵은 테두리로 가른다.
@@ -33,8 +33,8 @@ pub fn boxes(s: &mut Scene, c: &Content, st: &State) {
             s.rect(x, y, w, tall, col.a(0.25));
         }
         s.text(
-            (x + w / 2.0).clamp(60.0, WIDTH - 60.0),
-            (y + tall / 2.0).clamp(110.0, FLOOR - 14.0),
+            (x + w / 2.0).clamp(cam[0] + 60.0, cam[0] + WIDTH - 60.0),
+            (y + tall / 2.0).clamp(110.0 - cam[1], FLOOR - 14.0 - cam[1]),
             14.0,
             Align::Center,
             col,
@@ -44,6 +44,94 @@ pub fn boxes(s: &mut Scene, c: &Content, st: &State) {
     if let Some(r) = st.swing_rect(c) {
         frame_of(s, &r, Color::hex(0xff_ff_ff));
     }
+}
+
+/// 화면 밖의 보스와 다가오는 공격을 가장자리에 알린다.
+pub fn markers(s: &mut Scene, c: &Content, st: &State, cam: [f32; 2]) {
+    let mut arrow = |x: f32, y: f32, dir: [f32; 2], size: f32, col: Color| {
+        let n = [-dir[1], dir[0]];
+        let at = |f: f32, g: f32| {
+            [
+                x + dir[0] * f * size + n[0] * g * size,
+                y + dir[1] * f * size + n[1] * g * size,
+            ]
+        };
+        s.poly(&[at(1.0, 0.0), at(-0.6, 0.8), at(-0.6, -0.8)], col);
+    };
+    let b = st.boss_rect(c);
+    let (l, r) = (to_px(b.x) - cam[0], to_px(b.right()) - cam[0]);
+    let low = to_px(b.top()) - cam[1] < 0.0;
+    let mid = (l + r) / 2.0;
+    let boss = Color::hex(0xf3_a6_c8);
+    let mut label = None;
+    if low {
+        arrow(
+            mid.clamp(40.0, WIDTH - 40.0),
+            FLOOR - 22.0,
+            [0.0, 1.0],
+            16.0,
+            boss,
+        );
+        label = Some((mid.clamp(60.0, WIDTH - 60.0), FLOOR - 50.0));
+    } else if r < 0.0 {
+        arrow(26.0, FLOOR - 90.0, [-1.0, 0.0], 18.0, boss);
+        label = Some((60.0, FLOOR - 122.0));
+    } else if l > WIDTH {
+        arrow(WIDTH - 26.0, FLOOR - 90.0, [1.0, 0.0], 18.0, boss);
+        label = Some((WIDTH - 60.0, FLOOR - 122.0));
+    }
+    // 화면 밖에서 이쪽으로 오고 있는 공격. 가까울수록 크게 보인다.
+    let pulse = 0.6 + 0.4 * ((st.tick as f32) * 0.25).sin().abs();
+    for h in st.hazards.iter().filter(|h| h.live() && h.vx != 0) {
+        let (x, w) = (to_px(h.rect.x) - cam[0], to_px(h.rect.w));
+        let y = (FLOOR - (to_px(h.rect.y) - cam[1]) - 18.0).clamp(120.0, FLOOR - 18.0);
+        let (side, gap) = if x > WIDTH && h.vx < 0 {
+            (1.0, x - WIDTH)
+        } else if x + w < 0.0 && h.vx > 0 {
+            (-1.0, -(x + w))
+        } else {
+            continue;
+        };
+        let size = 12.0 + 12.0 * (1.0 - (gap / 900.0).min(1.0));
+        let ex = if side > 0.0 { WIDTH - 24.0 } else { 24.0 };
+        arrow(ex, y, [-side, 0.0], size, Color::hex(0xff_5a_4a).a(pulse));
+    }
+    if let Some((x, y)) = label {
+        let far = (to_px(b.center_x()) - to_px(st.player.x)).abs() as i32;
+        s.text(x, y, 14.0, Align::Center, boss, format!("보스 {far}"));
+    }
+}
+
+/// 맵 전체와 지금 보이는 자리. 맵이 화면보다 넓을 때만 그린다.
+pub fn map(s: &mut Scene, c: &Content, st: &State, cam: [f32; 2]) {
+    if c.stage.width <= WIDTH as i32 {
+        return;
+    }
+    let (w, x, top) = (250.0, 1010.0, 142.0);
+    let k = w / c.stage.width as f32;
+    let h = c.stage.ceiling as f32 * k;
+    let (mx, my) = (|v: f32| x + v * k, |v: f32| top + h - v * k);
+    s.rect(x - 4.0, top - 4.0, w + 8.0, h + 8.0, INK.a(0.72));
+    s.rect(
+        mx(cam[0]),
+        my(cam[1] + FLOOR),
+        WIDTH * k,
+        FLOOR * k,
+        PAPER.a(0.10),
+    );
+    for l in c.stage.lines.iter().filter(|l| !l.is_wall()) {
+        let (a, b) = l.ends();
+        s.line(
+            [mx(a.0 as f32), my(a.1 as f32)],
+            [mx(b.0 as f32), my(b.1 as f32)],
+            1.5,
+            DIM.a(0.8),
+        );
+    }
+    let bx = to_px(st.boss_rect(c).center_x());
+    s.circle(mx(bx), my(30.0), 5.0, Color::hex(0xf3_a6_c8));
+    let p = &st.player;
+    s.circle(mx(to_px(p.x)), my(to_px(p.y) + 20.0), 4.0, FLAME);
 }
 
 pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; Button::COUNT]) {
@@ -83,6 +171,9 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; Button::COUNT
         },
         format!("{}:{:02}", left / 60, left % 60),
     );
+
+    s.rect(0.0, FLOOR + 6.0, WIDTH, 110.0, Color::hex(0x14_22_27));
+    s.rect(0.0, FLOOR + 6.0, WIDTH, 2.0, Color::hex(0x2f_5c_55));
 
     // 등불잡이: 데스카운트, 체력, MP, 불씨
     let (x, y, w) = (24.0, FLOOR + 16.0, 290.0);

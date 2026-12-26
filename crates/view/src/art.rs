@@ -2,12 +2,12 @@ use std::f32::consts::{PI, TAU};
 
 use gt_core::{
     Content, State,
-    content::{ClimbKind, Effect, Shape as Form, StatusKind},
+    content::{ClimbKind, Effect, Look, Shape as Form, StatusKind},
     state::{BossMode, Hazard},
 };
 
 use crate::{
-    FLOOR, HEIGHT, LEFT, WIDTH,
+    FLOOR, HEIGHT, WIDTH,
     shape::{Align, Color, Scene},
     sx, sy, to_px,
 };
@@ -55,58 +55,66 @@ fn lerp(a: i32, b: i32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-pub fn background(s: &mut Scene) {
+/// 멀리 있는 것일수록 카메라를 천천히 따라간다.
+pub fn background(s: &mut Scene, cam: [f32; 2]) {
     s.rect(0.0, 0.0, WIDTH, HEIGHT, Color::hex(0x0d_1b_22));
     for i in 0..6 {
         let f = i as f32;
         s.rect(
             0.0,
-            300.0 + f * 52.0,
+            300.0 + f * 52.0 + cam[1] * 0.1,
             WIDTH,
             52.0,
             Color::hex(0x2c_5a_52).a(0.05 + f * 0.035),
         );
     }
     // 유리 너머의 달
-    s.circle(930.0, 170.0, 96.0, GLASS.a(0.05));
-    s.circle(930.0, 170.0, 62.0, GLASS.a(0.13));
-    // 둥근 지붕의 살대
+    let (mx, my) = (930.0 - cam[0] * 0.05, 170.0 + cam[1] * 0.08);
+    s.circle(mx, my, 96.0, GLASS.a(0.05));
+    s.circle(mx, my, 62.0, GLASS.a(0.13));
+
+    // 둥근 지붕이 옆으로 이어진다
     let rib = PATINA.a(0.30);
-    for k in 0..4 {
-        let r = 700.0 - k as f32 * 150.0;
-        let p: Vec<_> = (0..=28)
-            .map(|i| {
-                let a = PI * i as f32 / 28.0;
-                [640.0 - r * a.cos(), 620.0 - r * 0.86 * a.sin()]
-            })
-            .collect();
-        for w in p.windows(2) {
-            s.line(w[0], w[1], if k == 0 { 5.0 } else { 2.0 }, rib);
+    let (dx, base) = (cam[0] * 0.35, 620.0 + cam[1] * 0.3);
+    let span = 1100.0;
+    let first = ((dx - 700.0) / span).floor() as i32;
+    for n in first..first + 4 {
+        let mid = 640.0 + n as f32 * span - dx;
+        for k in 0..4 {
+            let r = 560.0 - k as f32 * 120.0;
+            let p: Vec<_> = (0..=24)
+                .map(|i| {
+                    let a = PI * i as f32 / 24.0;
+                    [mid - r * a.cos(), base - r * 0.95 * a.sin()]
+                })
+                .collect();
+            for w in p.windows(2) {
+                s.line(w[0], w[1], if k == 0 { 5.0 } else { 2.0 }, rib);
+            }
+        }
+        for i in 1..8 {
+            let a = PI * i as f32 / 8.0;
+            s.line(
+                [mid - 200.0 * a.cos(), base - 190.0 * a.sin()],
+                [mid - 560.0 * a.cos(), base - 532.0 * a.sin()],
+                2.0,
+                rib,
+            );
         }
     }
-    for i in 1..8 {
-        let a = PI * i as f32 / 8.0;
-        s.line(
-            [640.0 - 250.0 * a.cos(), 620.0 - 215.0 * a.sin()],
-            [640.0 - 700.0 * a.cos(), 620.0 - 602.0 * a.sin()],
-            2.0,
-            rib,
-        );
-    }
     // 뒤쪽 화단의 잎 그림자
-    for i in 0..22 {
-        let x = i as f32 * 61.0;
-        let h = 50.0 + ((i * 37) % 60) as f32;
+    let (dx, base) = (cam[0] * 0.65, FLOOR + cam[1] * 0.65);
+    let first = (dx / 61.0).floor() as i32 - 1;
+    for i in first..first + 24 {
+        let x = i as f32 * 61.0 - dx;
+        let h = 50.0 + ((i * 37).rem_euclid(60)) as f32;
         let leaf = PATINA_DARK.a(0.45);
-        s.poly(
-            &[[x, FLOOR], [x + 14.0, FLOOR - h], [x + 30.0, FLOOR]],
-            leaf,
-        );
+        s.poly(&[[x, base], [x + 14.0, base - h], [x + 30.0, base]], leaf);
         s.poly(
             &[
-                [x + 18.0, FLOOR],
-                [x + 46.0, FLOOR - h * 0.7],
-                [x + 44.0, FLOOR],
+                [x + 18.0, base],
+                [x + 46.0, base - h * 0.7],
+                [x + 44.0, base],
             ],
             leaf,
         );
@@ -114,14 +122,34 @@ pub fn background(s: &mut Scene) {
 }
 
 pub fn stage(s: &mut Scene, c: &Content) {
-    s.rect(0.0, FLOOR, WIDTH, HEIGHT - FLOOR, Color::hex(0x1a_2c_30));
-    s.rect(0.0, FLOOR, WIDTH, 6.0, PATINA);
-    for i in 0..17 {
+    let w = c.stage.width as f32;
+    s.rect(-200.0, FLOOR, w + 400.0, HEIGHT, Color::hex(0x1a_2c_30));
+    s.rect(-200.0, FLOOR, w + 400.0, 6.0, PATINA);
+    for i in 0..c.stage.width / 80 + 1 {
         s.rect(i as f32 * 80.0, FLOOR + 6.0, 2.0, 16.0, PATINA_DARK);
     }
-    let w = c.stage.width as f32;
-    for x in [LEFT - 6.0, sx(w)] {
-        s.rect(x, 0.0, 6.0, FLOOR, PATINA_DARK);
+    // 온실의 양쪽 끝 벽
+    let tall = c.stage.ceiling as f32;
+    for (x, out) in [(-200.0, 200.0), (w, 200.0)] {
+        s.rect(x, sy(tall), out, tall, Color::hex(0x12_22_28));
+    }
+    for x in [-6.0, w] {
+        s.rect(x, sy(tall), 6.0, tall, PATINA_DARK);
+    }
+    // 구역 이름표
+    for (i, name) in [
+        "모종실",
+        "왼쪽 작업장",
+        "가운데 홀",
+        "오른쪽 작업장",
+        "물탱크실",
+    ]
+    .into_iter()
+    .enumerate()
+    .filter(|_| c.stage.width > WIDTH as i32)
+    {
+        let x = w * (i as f32 + 0.5) / 5.0;
+        s.text(x, FLOOR - 184.0, 15.0, Align::Center, PATINA.a(0.7), name);
     }
     for k in &c.stage.climbs {
         let (x, top, bot) = (sx(k.x as f32), sy(k.top as f32), sy(k.bottom as f32));
@@ -165,14 +193,26 @@ pub fn stage(s: &mut Scene, c: &Content) {
         }
         // 다리는 평평한 발판에만 세운다.
         if a.1 == b.1 {
+            let high = a.1 > 150;
             for lx in [p[0] + 10.0, q[0] - 16.0] {
-                s.rect(
-                    lx,
-                    p[1] + 10.0,
-                    6.0,
-                    FLOOR - p[1] - 10.0,
-                    COPPER_DARK.a(0.45),
-                );
+                if high {
+                    // 높은 선반은 지붕에서 사슬로 매단다.
+                    s.rect(
+                        lx + 2.0,
+                        sy(c.stage.ceiling as f32),
+                        2.0,
+                        p[1] - sy(c.stage.ceiling as f32),
+                        COPPER_DARK.a(0.35),
+                    );
+                } else {
+                    s.rect(
+                        lx,
+                        p[1] + 10.0,
+                        6.0,
+                        FLOOR - p[1] - 10.0,
+                        COPPER_DARK.a(0.45),
+                    );
+                }
             }
         }
         for (dy, h, col) in [(0.0, 11.0, COPPER_DARK), (0.0, 4.0, COPPER)] {
@@ -481,12 +521,12 @@ pub fn covers(s: &mut Scene, c: &Content, st: &State) {
 }
 
 /// 암흑에 걸리면 가까운 곳만 보인다. 봇이 보는 범위와 같다.
-pub fn dark(s: &mut Scene, c: &Content, st: &State) {
+pub fn dark(s: &mut Scene, c: &Content, st: &State, cam: [f32; 2]) {
     if !st.player.has(StatusKind::Dark) {
         return;
     }
     let r = c.rules.dark_radius as f32;
-    let x = sx(to_px(st.player.x));
+    let x = to_px(st.player.x) - cam[0];
     let night = Color::hex(0x05_09_0c);
     for (k, a) in [(0.0, 0.94), (-40.0, 0.55), (-80.0, 0.30)] {
         let (l, q) = (x - r - k, x + r + k);
@@ -706,6 +746,29 @@ pub fn boss(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, f
     }
 }
 
+/// 새총에서 날아가는 씨앗 셋. 판정 끝까지 가서 흩어진다.
+fn seeds(s: &mut Scene, from: [f32; 2], to: [f32; 2], half: f32, q: f32, strong: bool) {
+    let fade = (1.6 - q).clamp(0.0, 1.0);
+    let (r, col) = if strong {
+        (7.0, Color::hex(0xb5_e0_5a))
+    } else {
+        (4.5, Color::hex(0xf0_d8_8a))
+    };
+    for i in -1..=1 {
+        let g = (q - i as f32 * 0.12).clamp(0.0, 1.0);
+        let spread = i as f32 * half * 0.6 * g;
+        let at = |g: f32| {
+            [
+                from[0] + (to[0] - from[0]) * g,
+                from[1] + (to[1] - from[1]) * g + spread,
+            ]
+        };
+        s.line(at((g - 0.16).max(0.0)), at(g), r, col.a(0.35 * fade));
+        let p = at(g);
+        s.circle(p[0], p[1], r, col.a(fade));
+    }
+}
+
 pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, flash: f32) {
     let p = &cur.player;
     if p.down > 0 {
@@ -783,6 +846,14 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
     } else {
         0.0
     };
+    let sling = c.job.look == Look::Sling;
+    // 외투 바깥, 외투 안쪽, 목도리, 두건
+    let [coat, lining, scarf, hood] = if sling {
+        [0x5d_7a_3e, 0x8f_a8_5a, 0xf0_7f_5a, 0x7a_5a_34]
+    } else {
+        [0x8a_4f_7d, 0xb7_74_9c, 0xff_c4_5e, 0x5b_35_5e]
+    }
+    .map(Color::hex);
     let boots = body(Color::hex(0x3a_2c_3c));
     s.rect(mid - 9.0 + stride, foot - 9.0, 7.0, 9.0, boots);
     s.rect(mid + 2.0 - stride, foot - 9.0, 7.0, 9.0, boots);
@@ -794,7 +865,7 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
             [mid + 13.0 + sway.min(0.0) * 0.3, foot - 6.0],
             [mid - 13.0 + sway, foot - 6.0],
         ],
-        body(Color::hex(0x8a_4f_7d)),
+        body(coat),
     );
     s.poly(
         &[
@@ -803,27 +874,33 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
             [mid + 5.0, foot - 6.0],
             [mid - 4.0, foot - 6.0],
         ],
-        body(Color::hex(0xb7_74_9c)),
+        body(lining),
     );
     // 목도리와 뾰족한 두건
-    s.rect(mid - 9.0, foot - 38.0, 18.0, 6.0, body(FLAME));
+    s.rect(mid - 9.0, foot - 38.0, 18.0, 6.0, body(scarf));
     s.poly(
         &[
             [mid - d * 7.0, foot - 37.0],
             [mid - d * 7.0, foot - 32.0],
             [mid - d * 22.0 + sway, foot - 29.0],
         ],
-        body(FLAME),
+        body(scarf),
     );
     s.circle(mid, foot - 44.0, 8.5, body(Color::hex(0xf2_d3_b8)));
-    s.poly(
-        &[
-            [mid - 9.5, foot - 44.0],
-            [mid + 9.5, foot - 44.0],
-            [mid - d * 4.0, foot - h - 6.0],
-        ],
-        body(Color::hex(0x5b_35_5e)),
-    );
+    if sling {
+        // 챙 넓은 밀짚모자
+        s.rect(mid - 16.0, foot - 51.0, 32.0, 4.0, body(hood));
+        s.rect(mid - 8.0, foot - 60.0, 16.0, 10.0, body(hood));
+    } else {
+        s.poly(
+            &[
+                [mid - 9.5, foot - 44.0],
+                [mid + 9.5, foot - 44.0],
+                [mid - d * 4.0, foot - h - 6.0],
+            ],
+            body(hood),
+        );
+    }
     s.circle(
         mid + d * 4.0,
         foot - 42.0,
@@ -871,51 +948,75 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
             } else {
                 FLAME
             };
-            s.poly(
-                &[
-                    [mid + d * 14.0, cy - half * 0.5],
-                    [mid + d * reach * 0.7, cy - half],
+            if sling {
+                seeds(
+                    s,
+                    [mid + d * 20.0, foot - 30.0],
                     [mid + d * reach, cy],
-                    [mid + d * reach * 0.7, cy + half],
-                    [mid + d * 14.0, cy + half * 0.5],
-                ],
-                col.a(0.55 * power * power),
-            );
-            s.poly(
-                &[
-                    [mid + d * 30.0, cy - half * 0.2],
-                    [mid + d * reach * 0.75, cy - half * 0.5],
-                    [mid + d * reach * 0.96, cy],
-                    [mid + d * reach * 0.75, cy + half * 0.5],
-                    [mid + d * 30.0, cy + half * 0.2],
-                ],
-                WHITE.a(0.6 * power * power),
-            );
+                    half,
+                    (t - su) / (ac + 5.0),
+                    strong,
+                );
+            } else {
+                s.poly(
+                    &[
+                        [mid + d * 14.0, cy - half * 0.5],
+                        [mid + d * reach * 0.7, cy - half],
+                        [mid + d * reach, cy],
+                        [mid + d * reach * 0.7, cy + half],
+                        [mid + d * 14.0, cy + half * 0.5],
+                    ],
+                    col.a(0.55 * power * power),
+                );
+                s.poly(
+                    &[
+                        [mid + d * 30.0, cy - half * 0.2],
+                        [mid + d * reach * 0.75, cy - half * 0.5],
+                        [mid + d * reach * 0.96, cy],
+                        [mid + d * reach * 0.75, cy + half * 0.5],
+                        [mid + d * 30.0, cy + half * 0.2],
+                    ],
+                    WHITE.a(0.6 * power * power),
+                );
+            }
         }
     }
-    let tip = [hand[0] + d * ang.cos() * len, hand[1] + ang.sin() * len];
-    s.line(
-        [hand[0] - d * ang.cos() * 14.0, hand[1] - ang.sin() * 14.0],
-        tip,
-        3.0,
-        body(COPPER),
-    );
-    let lamp = [tip[0], tip[1] + 9.0];
-    let pulse = 1.0 + (time * 0.11).sin() * 0.06;
-    s.circle(
-        lamp[0],
-        lamp[1],
-        (30.0 + 26.0 * power) * pulse,
-        FLAME.a(0.10),
-    );
-    s.circle(
-        lamp[0],
-        lamp[1],
-        (17.0 + 10.0 * power) * pulse,
-        FLAME.a(0.22),
-    );
-    s.rect(lamp[0] - 5.0, lamp[1] - 6.0, 10.0, 12.0, body(COPPER_DARK));
-    s.circle(lamp[0], lamp[1], 4.2, body(Color::hex(0xff_ee_b0)));
+    if sling {
+        // 갈라진 가지와 고무줄. 쏘기 전에 뒤로 당긴다.
+        let pull = if ang < -0.8 && power < 0.2 { 12.0 } else { 0.0 };
+        let (hx, hy) = (mid + d * 15.0, foot - 27.0);
+        s.line([hx, hy + 9.0], [hx, hy - 2.0], 4.0, body(hood));
+        for up in [-1.0, 1.0] {
+            let end = [hx + d * 4.0, hy - 2.0 + up * 8.0];
+            s.line([hx, hy - 2.0], end, 3.0, body(hood));
+            s.line(end, [hx - d * (4.0 + pull), hy - 2.0], 1.5, body(scarf));
+        }
+        s.circle(hx - d * (4.0 + pull), hy - 2.0, 3.0, body(lining));
+    } else {
+        let tip = [hand[0] + d * ang.cos() * len, hand[1] + ang.sin() * len];
+        s.line(
+            [hand[0] - d * ang.cos() * 14.0, hand[1] - ang.sin() * 14.0],
+            tip,
+            3.0,
+            body(COPPER),
+        );
+        let lamp = [tip[0], tip[1] + 9.0];
+        let pulse = 1.0 + (time * 0.11).sin() * 0.06;
+        s.circle(
+            lamp[0],
+            lamp[1],
+            (30.0 + 26.0 * power) * pulse,
+            FLAME.a(0.10),
+        );
+        s.circle(
+            lamp[0],
+            lamp[1],
+            (17.0 + 10.0 * power) * pulse,
+            FLAME.a(0.22),
+        );
+        s.rect(lamp[0] - 5.0, lamp[1] - 6.0, 10.0, 12.0, body(COPPER_DARK));
+        s.circle(lamp[0], lamp[1], 4.2, body(Color::hex(0xff_ee_b0)));
+    }
 
     if p.shield > 0 {
         let blink = if p.shield < 12 && (p.shield / 3) % 2 == 0 {

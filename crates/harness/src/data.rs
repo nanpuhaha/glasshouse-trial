@@ -1,7 +1,9 @@
 use std::path::Path;
 
-use gt_core::{Content, snapshot::fnv};
+use gt_core::{Content, content::Stage, snapshot::fnv};
 use serde::de::DeserializeOwned;
+
+use crate::kit::{Book, Loadout};
 
 /// 데이터 폴더의 파일. 순서는 `Content`의 필드와 같다.
 pub const FILES: [&str; 6] = [
@@ -12,6 +14,7 @@ pub const FILES: [&str; 6] = [
     "spec.ron",
     "boss.ron",
 ];
+const EXTRA: [&str; 2] = ["jobs/sling.ron", "kit.ron"];
 // 화면 프로그램 하나만 옮겨도 돌도록 기본 데이터는 실행 파일에도 들어 있다.
 const BUILTIN: [&str; 6] = [
     include_str!("../../../data/stage.ron"),
@@ -42,28 +45,58 @@ fn build(text: [&str; 6]) -> Result<Content, String> {
     Ok(c)
 }
 
+fn assemble(base: Content, sling: &str, kit: &str) -> Result<Book, String> {
+    let jobs = vec![base.job.clone(), parse(EXTRA[0], sling)?];
+    let b = Book {
+        base,
+        jobs,
+        kit: Some(parse(EXTRA[1], kit)?),
+    };
+    b.fit(&Loadout::default())?;
+    Ok(b)
+}
+
 /// 실행 파일에 들어 있는 기본 데이터.
+pub fn book() -> Result<Book, String> {
+    assemble(
+        build(BUILTIN)?,
+        include_str!("../../../data/jobs/sling.ron"),
+        include_str!("../../../data/kit.ron"),
+    )
+}
+
+/// 아무것도 고르지 않은 기본 도전
 pub fn builtin() -> Result<Content, String> {
-    build(BUILTIN)
+    book()?.fit(&Loadout::default())
+}
+
+/// 한 화면에 다 들어오는 연습실. 시나리오가 이 방에서 돈다.
+pub fn room() -> Result<Stage, String> {
+    parse(
+        "stages/room.ron",
+        include_str!("../../../data/stages/room.ron"),
+    )
 }
 
 /// 폴더의 데이터 파일을 읽는다. 다시 컴파일하지 않고 수치를 바꿀 때 쓴다.
 /// 증거 폴더의 content.json을 주면 그때의 데이터를 그대로 쓴다.
-pub fn load(path: &Path) -> Result<Content, String> {
-    let fail = |e: std::io::Error, p: &Path| format!("{}: {e}", p.display());
+pub fn load(path: &Path) -> Result<Book, String> {
+    let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
     if path.is_file() {
-        let t = std::fs::read_to_string(path).map_err(|e| fail(e, path))?;
         let c: Content =
-            serde_json::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))?;
+            serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
         c.validate()?;
-        return Ok(c);
+        return Ok(Book::fixed(c));
     }
     let mut text = Vec::new();
     for f in FILES {
-        let p = path.join(f);
-        text.push(std::fs::read_to_string(&p).map_err(|e| fail(e, &p))?);
+        text.push(read(&path.join(f))?);
     }
-    build(std::array::from_fn(|i| text[i].as_str()))
+    assemble(
+        build(std::array::from_fn(|i| text[i].as_str()))?,
+        &read(&path.join(EXTRA[0]))?,
+        &read(&path.join(EXTRA[1]))?,
+    )
 }
 
 pub fn from_ron<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
@@ -84,7 +117,14 @@ mod tests {
     #[test]
     fn builtin_matches_data_folder() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-        assert_eq!(builtin().unwrap(), load(&dir).unwrap());
+        let l = Loadout {
+            job: 1,
+            gear: [1, 2, 3, 1],
+            level: 2,
+        };
+        let disk = load(&dir).unwrap();
+        assert_eq!(book().unwrap().fit(&l), disk.fit(&l));
+        assert_eq!(book().unwrap().kit, disk.kit);
     }
 
     #[test]

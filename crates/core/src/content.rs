@@ -129,6 +129,9 @@ pub struct Potion {
 #[serde(deny_unknown_fields)]
 pub struct Job {
     pub name: String,
+    /// 그림만 고른다. 판정에는 쓰지 않는다.
+    #[serde(default)]
+    pub look: Look,
     pub w: i32,
     pub h: i32,
     pub coyote: i32,
@@ -138,6 +141,13 @@ pub struct Job {
     pub gauge_max: i32,
     pub moves: Moves,
     pub skills: Vec<Skill>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Look {
+    #[default]
+    Lantern,
+    Sling,
 }
 
 /// 직업마다 있는 이동기만 적는다.
@@ -274,6 +284,28 @@ pub struct Spec {
     pub mastery: i32,
     pub cooldown_cut: i32,
     pub buff_time: i32,
+    /// 비율로 줄인 뒤 더 빼는 틱. 이것만으로는 cooldown_floor 밑으로 내려가지 않는다
+    pub cooldown_flat: i32,
+    pub cooldown_floor: i32,
+    /// 맞아도 밀려나지 않을 확률
+    pub stance: i32,
+    /// 상태이상 시간이 줄어드는 정도
+    pub status_resist: i32,
+}
+
+impl Spec {
+    /// 스킬을 쓴 뒤 다시 쓸 때까지의 틱. 비율을 먼저, 고정값을 나중에 뺀다.
+    pub const fn cooldown(&self, base: i32) -> i32 {
+        let cut = (base as i64 * (1000 - self.cooldown_cut) as i64 / 1000) as i32;
+        let flat = cut - self.cooldown_flat;
+        if cut <= self.cooldown_floor {
+            cut
+        } else if flat < self.cooldown_floor {
+            self.cooldown_floor
+        } else {
+            flat
+        }
+    }
 }
 
 // ---------------------------------------------------------------- 보스
@@ -287,6 +319,13 @@ pub struct Boss {
     pub w: i32,
     pub h: i32,
     pub walk_speed: i32,
+    /// 등불잡이가 이보다 멀어지면 chase_speed로 쫓아온다
+    pub chase_from: i32,
+    pub chase_speed: i32,
+    /// 이보다 멀면 공격하지 않고 다가온다
+    pub cast_within: i32,
+    /// 한 번의 공격이 퍼지는 폭. 등불잡이를 가운데 두고, 맵이 더 좁으면 맵 폭이 된다
+    pub arena: i32,
     /// 벽에서 이만큼 떨어진 곳까지만 걷는다
     pub margin: i32,
     pub opening: i32,
@@ -510,6 +549,14 @@ impl Content {
         ck((1..=1000).contains(&p.mastery), "mastery는 1~1000")?;
         ck((0..=900).contains(&p.cooldown_cut), "cooldown_cut은 0~900")?;
         ck(
+            p.cooldown_flat >= 0 && p.cooldown_floor >= 0,
+            "cooldown_flat과 cooldown_floor는 0 이상",
+        )?;
+        ck(
+            (0..=1000).contains(&p.stance) && (0..=900).contains(&p.status_resist),
+            "stance는 0~1000, status_resist는 0~900",
+        )?;
+        ck(
             p.ignore_defense.iter().all(|v| (0..=1000).contains(v)),
             "ignore_defense는 0~1000",
         )?;
@@ -582,6 +629,11 @@ impl Content {
             s.boss_start >= b.margin && s.boss_start + b.w <= s.width - b.margin,
             "boss_start가 margin 밖",
         )?;
+        ck(
+            b.arena >= 400 && b.chase_speed > 0,
+            "boss.arena는 400 이상, chase_speed는 1 이상",
+        )?;
+        let arena = b.arena.min(s.width);
         ck(b.overheat.every > 0, "overheat.every는 1 이상")?;
         ck(
             b.phases.first().is_some_and(|p| p.hp >= 1000),
@@ -642,7 +694,7 @@ impl Content {
                         if *w < 1 || *h < 1 || *speed < 1 || *count < 1 {
                             return bad("count, w, h, speed는 1 이상");
                         }
-                        if *count as i32 >= s.width / w {
+                        if *count as i32 >= arena / w {
                             return bad("피할 칸이 없음");
                         }
                     }
@@ -657,7 +709,7 @@ impl Content {
                         if *w < 1 || *h < 1 || *y < 0 || *active < 1 || *count < 1 {
                             return bad("count, w, h, active는 1 이상");
                         }
-                        if *count as i32 >= s.width / w {
+                        if *count as i32 >= arena / w {
                             return bad("피할 칸이 없음");
                         }
                     }
@@ -673,7 +725,7 @@ impl Content {
                         }
                     }
                     Shape::Safe { count, w, active } => {
-                        if *count < 1 || *active < 1 || *w <= j.w || *count as i32 * w > s.width {
+                        if *count < 1 || *active < 1 || *w <= j.w || *count as i32 * w > arena {
                             return bad("안전한 자리가 몸보다 작거나 스테이지보다 넓음");
                         }
                     }

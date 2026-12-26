@@ -1,7 +1,9 @@
 //! 게임 위에 겹치는 안내, 입력 표시, 결과.
 use gt_core::{Button, Input, Outcome, TICKS_PER_SEC};
-use gt_harness::{Keymap, Session, keymap};
+use gt_harness::{Keymap, Loadout, Session, keymap};
 use gt_view::{Align, Color, Scene};
+
+use crate::{LAB_FIGHTS, Lab};
 
 const INK: Color = Color::hex(0x0c_15_19);
 const PAPER: Color = Color::hex(0xe9_f3_ee);
@@ -15,6 +17,9 @@ pub struct Look<'a> {
     pub keys: &'a Keymap,
     /// 키 설정 화면: (고른 줄, 새 키를 기다리는 중)
     pub setting: Option<(usize, bool)>,
+    /// 도전 설정 화면: (고른 줄, 고르는 중인 값)
+    pub setup: Option<(usize, Loadout)>,
+    pub lab: Option<&'a Lab>,
     pub note: &'a str,
 }
 
@@ -22,6 +27,14 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
     // 안내 창이 열리면 글자가 겹치지 않게 그것만 그린다.
     if let Some((row, waiting)) = l.setting {
         setting(s, l.keys, row, waiting, l.note);
+        return;
+    }
+    if let Some((row, pick)) = l.setup {
+        setup(s, g, row, &pick, l.note);
+        return;
+    }
+    if let Some(lab) = l.lab {
+        lab_panel(s, g, lab, l.note);
         return;
     }
     if l.help {
@@ -54,10 +67,18 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
         (None, None) => format!("직접 하기  시드 {}", g.seed),
     };
     s.text(60.0, 92.0, 18.0, Align::Left, FLAME, mode);
+    s.text(
+        60.0,
+        114.0,
+        15.0,
+        Align::Left,
+        DIM,
+        g.book.describe(&g.loadout),
+    );
     if (l.speed - 1.0).abs() > 0.01 {
         s.text(
             60.0,
-            116.0,
+            138.0,
             18.0,
             Align::Left,
             FLAME,
@@ -97,7 +118,7 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
             title,
             &[
                 &sum,
-                "R: 같은 판 다시    N: 새로운 판",
+                "R: 같은 판 다시    N: 새로운 판    F2: 도전 설정",
                 "B: 같은 판을 규칙 봇이 하는 것 보기",
             ],
         );
@@ -108,7 +129,7 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
             &[
                 "P: 이어 하기    마침표: 한 틱씩",
                 "1: 여기를 구간 시작으로",
-                "F1: 조작 방법",
+                "F1: 조작 방법    F2: 도전 설정    F3: 전략 실험실",
             ],
         );
     }
@@ -191,6 +212,189 @@ fn setting(s: &mut Scene, m: &Keymap, row: usize, waiting: bool, note: &str) {
     s.text(640.0, y + h - 22.0, 16.0, Align::Center, DIM, tip);
 }
 
+/// 직업, 장비 넷, 난이도, 시작
+pub const SETUP_ROWS: usize = 7;
+
+fn setup(s: &mut Scene, g: &Session, row: usize, l: &Loadout, note: &str) {
+    let (x, y, w, h) = (290.0, 60.0, 700.0, 520.0);
+    s.rect(x, y, w, h, INK.a(0.95));
+    s.rect(x, y, w, 4.0, FLAME);
+    s.text(640.0, y + 34.0, 26.0, Align::Center, PAPER, "도전 설정");
+    let line = |i: usize| y + 88.0 + i as f32 * 44.0;
+    let Some(kit) = &g.book.kit else {
+        s.text(
+            640.0,
+            line(2),
+            18.0,
+            Align::Center,
+            DIM,
+            "이 데이터는 설정을 바꿀 수 없어요",
+        );
+        return;
+    };
+    s.rect(x + 24.0, line(row) - 20.0, w - 48.0, 40.0, FLAME.a(0.20));
+    let mut rows = Vec::new();
+    let job = g.book.jobs.get(l.job as usize);
+    let reach = job.map_or("", |j| {
+        if j.moves.teleport.is_some() {
+            "텔레포트로 붙어서 싸운다"
+        } else {
+            "멀리서 쏘고, 텔레포트가 없다"
+        }
+    });
+    rows.push(("직업", job.map_or("", |j| j.name.as_str()), reach));
+    for (slot, n) in kit.gear.iter().zip(l.gear) {
+        if let Some(o) = slot.options.get(n as usize) {
+            rows.push((&slot.slot, &o.name, &o.note));
+        }
+    }
+    if let Some(v) = kit.levels.get(l.level as usize) {
+        rows.push(("난이도", &v.name, &v.note));
+    }
+    for (i, (what, name, note)) in rows.iter().enumerate() {
+        s.text(x + 48.0, line(i), 19.0, Align::Left, DIM, *what);
+        s.text(x + 250.0, line(i), 20.0, Align::Center, PAPER, *name);
+        if i == row {
+            for (ax, d) in [(x + 150.0, -1.0), (x + 350.0, 1.0)] {
+                let y = line(i);
+                s.poly(
+                    &[
+                        [ax + d * 8.0, y],
+                        [ax - d * 5.0, y - 8.0],
+                        [ax - d * 5.0, y + 8.0],
+                    ],
+                    FLAME,
+                );
+            }
+        }
+        s.text(x + 385.0, line(i), 17.0, Align::Left, DIM, *note);
+    }
+    s.text(
+        640.0,
+        line(SETUP_ROWS - 1),
+        21.0,
+        Align::Center,
+        FLAME,
+        "이대로 시작하기",
+    );
+    if let Ok(c) = g.book.fit(l) {
+        let p = &c.spec;
+        let nums = [
+            format!(
+                "체력 {}   MP {}   공격력 {}   치명타 {}%   쿨타임 감소 {}%",
+                p.hp,
+                p.mp,
+                p.attack,
+                p.crit_rate / 10,
+                p.cooldown_cut / 10
+            ),
+            format!("보스 체력 {}   목숨 {}", c.boss.hp, c.rules.lives),
+        ];
+        for (i, t) in nums.into_iter().enumerate() {
+            s.text(
+                640.0,
+                y + 412.0 + i as f32 * 26.0,
+                17.0,
+                Align::Center,
+                PAPER,
+                t,
+            );
+        }
+    }
+    let tip = if note.is_empty() {
+        "↑ ↓ 고르기    ← → 바꾸기    Enter 시작    Esc 닫기"
+    } else {
+        note
+    };
+    s.text(640.0, y + h - 24.0, 16.0, Align::Center, DIM, tip);
+}
+
+fn lab_panel(s: &mut Scene, g: &Session, lab: &Lab, note: &str) {
+    let (x, y, w, h) = (250.0, 60.0, 780.0, 520.0);
+    s.rect(x, y, w, h, INK.a(0.95));
+    s.rect(x, y, w, 4.0, FLAME);
+    s.text(640.0, y + 34.0, 26.0, Align::Center, PAPER, "전략 실험실");
+    let what = lab
+        .of
+        .as_ref()
+        .map_or(String::new(), |l| g.book.describe(l));
+    s.text(640.0, y + 66.0, 17.0, Align::Center, FLAME, what);
+    if lab.rows.is_empty() {
+        s.text(
+            640.0,
+            y + 230.0,
+            20.0,
+            Align::Center,
+            PAPER,
+            "여섯 가지 전략으로 싸워 보는 중이에요",
+        );
+        s.text(640.0, y + h - 24.0, 16.0, Align::Center, DIM, "Esc 닫기");
+        return;
+    }
+    let cols = [360.0, 480.0, 600.0, 710.0];
+    for (c, t) in cols
+        .into_iter()
+        .zip(["이긴 비율", "걸린 시간", "맞은 횟수", "쓰러짐"])
+    {
+        s.text(x + c, y + 104.0, 16.0, Align::Center, DIM, t);
+    }
+    let line = |i: usize| y + 138.0 + i as f32 * 38.0;
+    s.rect(
+        x + 24.0,
+        line(lab.row) - 18.0,
+        w - 48.0,
+        36.0,
+        FLAME.a(0.20),
+    );
+    for (i, r) in lab.rows.iter().enumerate() {
+        s.text(
+            x + 48.0,
+            line(i),
+            19.0,
+            Align::Left,
+            FLAME,
+            format!("{}", i + 1),
+        );
+        s.text(x + 80.0, line(i), 20.0, Align::Left, PAPER, r.name);
+        let m = &r.summary;
+        let cells = [
+            format!("{:.0}%", m.win_permille as f32 / 10.0),
+            m.median_win_ticks
+                .map_or("-".into(), |t| format!("{:.0}초", secs(t as usize))),
+            format!("{:.1}번", m.hits_per_fight_x100 as f32 / 100.0),
+            format!("{:.1}번", r.downs_x100 as f32 / 100.0),
+        ];
+        for (c, t) in cols.into_iter().zip(cells) {
+            s.text(x + c, line(i), 18.0, Align::Center, PAPER, t);
+        }
+    }
+    if let Some(r) = lab.rows.get(lab.row) {
+        s.text(640.0, y + 388.0, 18.0, Align::Center, FLAME, r.idea);
+    }
+    s.text(
+        640.0,
+        y + 424.0,
+        15.0,
+        Align::Center,
+        DIM,
+        format!("규칙 봇이 사람처럼 늦게 보고 가끔 헛손질하며 전략마다 {LAB_FIGHTS}판씩 했어요."),
+    );
+    s.text(
+        640.0,
+        y + 446.0,
+        15.0,
+        Align::Center,
+        DIM,
+        "판 수가 적어서, 비율이 비슷한 전략끼리는 순위가 바뀔 수 있어요.",
+    );
+    let tip = if note.is_empty() {
+        "↑ ↓ 고르기    Enter 가장 잘한 판 보기    Esc 닫기"
+    } else {
+        note
+    };
+    s.text(640.0, y + h - 24.0, 16.0, Align::Center, DIM, tip);
+}
+
 fn panel(s: &mut Scene, title: &str, lines: &[&str]) {
     let h = 80.0 + lines.len() as f32 * 32.0;
     let y = 220.0;
@@ -237,6 +441,8 @@ fn help(s: &mut Scene, m: &Keymap) {
         (k(Button::Potion), "물약"),
     ];
     let right = [
+        ("F2", "도전 설정: 직업, 장비, 난이도"),
+        ("F3", "전략 실험실: 어떤 전략이 좋은지"),
         ("K", "키 설정"),
         ("R / N", "같은 판 / 새로운 판"),
         ("P", "멈춤"),
@@ -256,7 +462,7 @@ fn help(s: &mut Scene, m: &Keymap) {
         }
     };
     column(x + 40.0, 27.0, &left);
-    column(x + 500.0, 32.0, &right);
+    column(x + 490.0, 30.0, &right);
     s.text(
         640.0,
         y + 494.0,

@@ -17,4 +17,8 @@
     mastery: 900,
     cooldown_cut: 0,
     buff_time: 0,
+    cooldown_flat: 0,
+    cooldown_floor: 300,    // 고정값으로는 5초 밑으로 내려가지 않는다
+    stance: 0,
+    status_resist: 0,
 )

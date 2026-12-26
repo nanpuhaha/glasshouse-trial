@@ -13,9 +13,10 @@ pub mod sim;
 pub mod skill;
 pub mod snapshot;
 pub mod state;
+pub mod view;
 
 /// 규칙이 바뀌어 옛 리플레이의 결과가 달라지면 올린다.
-pub const CORE_VERSION: u32 = 3;
+pub const CORE_VERSION: u32 = 4;
 pub const TICKS_PER_SEC: u32 = 60;
 
 pub use content::Content;

@@ -5,6 +5,7 @@ use crate::{
     geom::{px, vel},
     skill,
     state::{BossMode, Hazard},
+    view,
 };
 
 pub fn act(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
@@ -31,8 +32,16 @@ pub fn act(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
     match s.boss.mode {
         BossMode::Idle { left } if left > 1 => {
             let d = s.boss.target_x - s.boss.x;
-            s.boss.x += d.clamp(-vel(b.walk_speed), vel(b.walk_speed));
+            let far = (s.boss.x + px(b.w) / 2 - s.player.x).abs() > px(b.chase_from);
+            let v = vel(if far { b.chase_speed } else { b.walk_speed });
+            s.boss.x += d.clamp(-v, v);
             s.boss.mode = BossMode::Idle { left: left - 1 };
+        }
+        // 화면 밖에서 공격을 시작하지 않게, 멀면 먼저 다가온다.
+        BossMode::Idle { .. }
+            if (s.boss.x + px(b.w) / 2 - s.player.x).abs() > px(b.cast_within) =>
+        {
+            idle(c, s)
         }
         BossMode::Idle { .. } => cast(c, s, ev),
         BossMode::Cast { pattern, left } => {
@@ -66,9 +75,9 @@ pub fn act(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
 
 fn idle(c: &Content, s: &mut State) {
     let b = &c.boss;
-    s.boss.target_x = s
-        .rng
-        .range(px(b.margin), px(c.stage.width - b.margin - b.w));
+    // 등불잡이 곁의 아무 데나. 넓은 맵에서도 싸움이 이어지게 한다.
+    let near = s.player.x - px(b.w) / 2 + s.rng.range(-px(b.chase_from), px(b.chase_from));
+    s.boss.target_x = near.clamp(px(b.margin), px(c.stage.width - b.margin - b.w));
     s.boss.mode = BossMode::Idle {
         left: b.phases[s.boss.phase as usize].gap,
     };
@@ -110,14 +119,21 @@ fn cast(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
 /// 공격 모양을 사각형들로 편다: (자리, 가로 속도, 세로 속도, 판정 시간)
 fn lay_out(c: &Content, s: &mut State, shape: &Shape) -> Vec<(Rect, i32, i32, i32)> {
     let width = px(c.stage.width);
+    let eye = view::window(c, s.player.x, s.player.y);
     let top = c.stage.ceiling;
+    let far = px(c.boss.arena);
     let mut out = Vec::new();
     match shape {
         Shape::Wave { w, h, speed } => {
             let mid = s.boss.x + px(c.boss.w) / 2;
             let (w, h, v) = (px(*w), px(*h), vel(*speed));
-            out.push((Rect::new(mid, 0, w, h), v, 0, (width - mid) / v + 1));
-            out.push((Rect::new(mid - w, 0, w, h), -v, 0, mid / v + 1));
+            out.push((
+                Rect::new(mid, 0, w, h),
+                v,
+                0,
+                (width - mid).min(far) / v + 1,
+            ));
+            out.push((Rect::new(mid - w, 0, w, h), -v, 0, mid.min(far) / v + 1));
         }
         Shape::Drops {
             count,
@@ -127,13 +143,10 @@ fn lay_out(c: &Content, s: &mut State, shape: &Shape) -> Vec<(Rect, i32, i32, i3
             aim,
         } => {
             let v = vel(*speed);
+            // 화면 위쪽 끝에서 떨어진다.
+            let sky = eye.top().min(px(top));
             for i in slots(c, s, *count, *w, *aim) {
-                out.push((
-                    Rect::new(px(i * w), px(top), px(*w), px(*h)),
-                    0,
-                    -v,
-                    px(top) / v + 1,
-                ));
+                out.push((Rect::new(px(i), sky, px(*w), px(*h)), 0, -v, sky / v + 1));
             }
         }
         Shape::Zones {
@@ -145,15 +158,17 @@ fn lay_out(c: &Content, s: &mut State, shape: &Shape) -> Vec<(Rect, i32, i32, i3
             aim,
         } => {
             for i in slots(c, s, *count, *w, *aim) {
-                out.push((Rect::new(px(i * w), px(*y), px(*w), px(*h)), 0, 0, *active));
+                out.push((Rect::new(px(i), px(*y), px(*w), px(*h)), 0, 0, *active));
             }
         }
         Shape::Wall { w, speed, gaps } => {
             let from_left = s.rng.below(2) == 0;
             let (gy, gh) = gaps[s.rng.below(gaps.len() as u32) as usize];
             let v = vel(*speed);
-            let (x, vx) = if from_left { (px(-w), v) } else { (width, -v) };
-            let active = (width + px(*w)) / v + 1;
+            // 화면 끝에서 나와 반대쪽 화면 끝까지 간다. 보이지 않는 데서 갑자기 오지 않는다.
+            let (l, r) = (eye.x.max(0), eye.right().min(width));
+            let (x, vx) = if from_left { (l - px(*w), v) } else { (r, -v) };
+            let active = (r - l + px(*w)) / v + 1;
             if gy > 0 {
                 out.push((Rect::new(x, 0, px(*w), px(gy)), vx, 0, active));
             }
@@ -171,10 +186,10 @@ fn lay_out(c: &Content, s: &mut State, shape: &Shape) -> Vec<(Rect, i32, i32, i3
             safe.sort_unstable();
             let mut x = 0;
             for i in safe {
-                if i * w > x {
-                    out.push((Rect::new(px(x), 0, px(i * w - x), px(top)), 0, 0, *active));
+                if i > x {
+                    out.push((Rect::new(px(x), 0, px(i - x), px(top)), 0, 0, *active));
                 }
-                x = (i + 1) * w;
+                x = i + w;
             }
             if x < c.stage.width {
                 out.push((
@@ -189,21 +204,32 @@ fn lay_out(c: &Content, s: &mut State, shape: &Shape) -> Vec<(Rect, i32, i32, i3
     out
 }
 
-/// 스테이지를 w 너비로 나눈 칸 가운데 서로 다른 count개
+/// 공격이 퍼질 자리를 w 너비로 나눈 칸 가운데 서로 다른 count개의 왼쪽 끝(픽셀)
 fn slots(c: &Content, s: &mut State, count: u32, w: i32, aim: bool) -> Vec<i32> {
-    let n = c.stage.width / w;
+    /// 칸의 시작을 이 간격에 맞춘다. 늘 칸 한가운데나 끝에 서 있게 되지 않는다.
+    const GRID: i32 = 300;
+    let arena = c.boss.arena.min(c.stage.width);
+    let me = s.player.x / px(1);
+    let from =
+        ((me - arena / 2 + GRID / 2).div_euclid(GRID) * GRID).clamp(0, c.stage.width - arena);
+    let n = arena / w;
     let mut free: Vec<i32> = (0..n).collect();
     let mut chosen = Vec::new();
     if aim {
-        let mine = (s.player.x / px(w)).clamp(0, n - 1);
+        let mine = ((me - from) / w).clamp(0, n - 1);
         free.retain(|i| *i != mine);
-        chosen.push(mine);
+        chosen.push(from + mine * w);
     }
     while chosen.len() < count as usize && !free.is_empty() {
         let i = s.rng.below(free.len() as u32) as usize;
-        chosen.push(free.swap_remove(i));
+        chosen.push(from + free.swap_remove(i) * w);
     }
     chosen
+}
+
+/// 상태이상 내성만큼 짧아진 시간
+fn shorter(c: &Content, ticks: i32) -> i32 {
+    ((ticks as i64 * (1000 - c.spec.status_resist) as i64 / 1000) as i32).max(1)
 }
 
 /// 비중대로 뽑되, 다른 패턴이 있으면 같은 것을 잇달아 내지 않는다.
@@ -286,10 +312,13 @@ pub fn hazards_hit(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
     if a.push.x != 0 || a.push.y != 0 {
         p.cast = None;
         p.dash = 0;
-        crate::physics::shove(p, dir * vel(a.push.x), vel(a.push.y));
+        // 버티면 하던 동작은 끊겨도 제자리에 선다.
+        if (s.dice.below(1000) as i32) >= c.spec.stance {
+            crate::physics::shove(p, dir * vel(a.push.x), vel(a.push.y));
+        }
     }
     if let Some((kind, ticks)) = a.status
-        && skill::afflict(p, kind, ticks)
+        && skill::afflict(p, kind, shorter(c, ticks))
     {
         ev.push(Event::Status { kind });
     }

@@ -6,6 +6,10 @@
     w: 90,
     h: 150,
     walk_speed: 95,
+    chase_from: 460,
+    chase_speed: 230,
+    cast_within: 640,
+    arena: 1200,
     margin: 60,
     opening: 90,
     overheat: (every: 4, ticks: 240, damage: 1600),
@@ -37,8 +41,8 @@
         ]),
         // 유리창에 모인 햇살이 칸을 태운다. 두 번째가 첫 번째 자리와 엇갈려 온다
         (id: "sun", name: "모인 햇살", cast: 70, recover: 60, attacks: [
-            (telegraph: 78, shape: Zones(count: 4, w: 150, y: 0, h: 600, active: 26, aim: true), damage: Percent(350)),
-            (at: 84, telegraph: 78, shape: Zones(count: 3, w: 150, y: 0, h: 600, active: 26, aim: true), damage: Percent(350)),
+            (telegraph: 78, shape: Zones(count: 4, w: 150, y: 0, h: 1000, active: 26, aim: true), damage: Percent(350)),
+            (at: 84, telegraph: 78, shape: Zones(count: 3, w: 150, y: 0, h: 1000, active: 26, aim: true), damage: Percent(350)),
         ]),
         // 낮게 떠 있는 꽃가루. 위로 올라가거나 비켜난다
         (id: "pollen", name: "졸린 꽃가루", cast: 50, recover: 45, attacks: [
@@ -53,8 +57,8 @@
             (telegraph: 72, shape: Zones(count: 5, w: 110, y: 0, h: 70, active: 40, aim: true), damage: Fixed(80), status: Some((Stone, 180))),
         ]),
         // 그을음이 등불을 가린다
-        (id: "smoke", name: "그을음", cast: 45, recover: 40, attacks: [
-            (telegraph: 54, shape: Zones(count: 4, w: 140, y: 0, h: 600, active: 20, aim: true), damage: Fixed(50), status: Some((Dark, 360))),
+        (id: "smoke", name: "그을음", cast: 60, recover: 40, attacks: [
+            (telegraph: 72, shape: Zones(count: 4, w: 140, y: 0, h: 1000, active: 20, aim: true), damage: Fixed(50), status: Some((Dark, 360))),
         ]),
         // 단계가 바뀔 때: 온실 전체가 울린다. 유리 덮개가 내려온 자리만 안전하다
         (id: "bell", name: "큰 태엽 종", cast: 170, recover: 60, attacks: [

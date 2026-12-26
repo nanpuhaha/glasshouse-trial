@@ -54,6 +54,10 @@ mod tests {
             mastery: 1000,
             cooldown_cut: 0,
             buff_time: 0,
+            cooldown_flat: 0,
+            cooldown_floor: 300,
+            stance: 0,
+            status_resist: 0,
         }
     }
 
@@ -89,5 +93,17 @@ mod tests {
         for _ in 0..500 {
             assert!((160..=200).contains(&roll(&s, 1000, 0, 0, d).0));
         }
+    }
+
+    /// 비율을 먼저 빼고 고정값을 나중에 뺀다. 고정값만으로는 5초 밑으로 내려가지 않는다.
+    #[test]
+    fn cooldown_cuts_apply_in_order() {
+        let mut s = plain();
+        s.cooldown_cut = 100;
+        s.cooldown_flat = 120;
+        assert_eq!(s.cooldown(1200), 1200 * 9 / 10 - 120);
+        assert_eq!(s.cooldown(400), 300);
+        assert_eq!(s.cooldown(240), 216);
+        assert_eq!(s.cooldown(0), 0);
     }
 }

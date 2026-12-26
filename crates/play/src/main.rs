@@ -4,7 +4,12 @@ mod overlay;
 mod paint;
 mod sound;
 
-use std::{env::var_os, num::NonZeroU32, path::PathBuf};
+use std::{
+    env::var_os,
+    num::NonZeroU32,
+    path::PathBuf,
+    sync::{Mutex, mpsc},
+};
 
 use bevy::{
     prelude::*,
@@ -13,7 +18,11 @@ use bevy::{
 };
 use clap::Parser;
 use gt_core::{Button, Event as Hit, Input, TICKS_PER_SEC};
-use gt_harness::{Keymap, Replay, Session, data, keymap, run};
+use gt_harness::{
+    Keymap, Loadout, Replay, Session, data, keymap,
+    lab::{self, Human, Row},
+    run,
+};
 
 /// 추천 시범. 학습한 AI가 처음 보는 시드에서 이긴 기록이다.
 const SHOWCASE: &str = include_str!("../../../data/showcase.json");
@@ -67,9 +76,28 @@ struct Game {
     keys_file: PathBuf,
     setting: Option<(usize, bool)>,
     pops: Vec<Pop>,
+    /// 따라다니는 카메라의 왼쪽 아래. 그림에만 쓰고 전투에는 닿지 않는다.
+    cam: [f32; 2],
+    /// 내가 고른 도전 설정. 시범을 보면 화면의 설정이 잠깐 바뀌므로 따로 둔다.
+    mine: Loadout,
+    setup: Option<(usize, Loadout)>,
+    lab: Lab,
 }
 
-/// 맞은 자리에 떠오르는 피해량
+/// 전략 실험실. 계산은 다른 스레드에서 하고 다 되면 받아 온다.
+#[derive(Default)]
+struct Lab {
+    open: bool,
+    row: usize,
+    of: Option<Loadout>,
+    rows: Vec<Row>,
+    wait: Option<Mutex<mpsc::Receiver<Vec<Row>>>>,
+}
+
+/// 전략마다 싸우는 판 수
+const LAB_FIGHTS: u64 = 24;
+
+/// 맞은 자리에 떠오르는 피해량. 자리는 스테이지 픽셀
 struct Pop {
     x: f32,
     y: f32,
@@ -91,7 +119,7 @@ const CODES: [(&str, KeyCode); keymap::KEYS.len()] = {
         Backquote Insert Delete Home End PageUp PageDown KeyA KeyC KeyD KeyE KeyF KeyG KeyI KeyJ
         KeyL KeyO KeyQ KeyS KeyU KeyV KeyW KeyX KeyY KeyZ Digit4 Digit5 Digit6 Digit7 Digit8 Digit9
         Digit0 Numpad0 Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6 Numpad7 Numpad8 Numpad9
-        F2 F3 F4 F5 F6 F7 F8
+        F4 F5 F6 F7 F8
     }
 };
 
@@ -104,7 +132,7 @@ fn bindings(m: &Keymap) -> Vec<(KeyCode, Button)> {
 }
 
 /// 사용자별 설정 폴더. 없으면 지금 폴더를 쓴다.
-fn keys_file() -> PathBuf {
+fn settings() -> PathBuf {
     let base = if cfg!(windows) {
         var_os("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
@@ -114,23 +142,33 @@ fn keys_file() -> PathBuf {
             .map(PathBuf::from)
             .or_else(|| var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
     };
-    base.unwrap_or_default()
-        .join("glasshouse-trial")
-        .join("keys.json")
+    base.unwrap_or_default().join("glasshouse-trial")
 }
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let content = match &args.data {
+    let book = match &args.data {
         Some(d) => data::load(d)?,
-        None => data::builtin()?,
+        None => data::book()?,
     };
-    let mut s = Session::play(content, args.seed.unwrap_or_else(fresh_seed));
+    let file = args
+        .keys
+        .clone()
+        .unwrap_or_else(|| settings().join("keys.json"));
+    let seed = args.seed.unwrap_or_else(fresh_seed);
+    let mine = Loadout::load(&file.with_file_name("loadout.json"));
+    // 예전 판의 설정처럼 지금 없는 번호가 있으면 기본 설정으로 연다.
+    let (mine, mut s) = match Session::open(book.clone(), mine, seed) {
+        Ok(s) => (mine, s),
+        Err(_) => {
+            let l = Loadout::default();
+            (l, Session::open(book, l, seed)?)
+        }
+    };
     if let Some(p) = &args.replay {
         s.watch(Replay::load(p)?)?;
         s.seek(args.at)?;
     }
-    let file = args.keys.clone().unwrap_or_else(keys_file);
     let (keys, trouble) = match Keymap::load(&file) {
         Ok(k) => (k, String::new()),
         Err(e) => (
@@ -143,6 +181,10 @@ fn main() -> Result<(), String> {
         keys_file: file,
         setting: None,
         pops: Vec::new(),
+        cam: gt_view::aim(&s.content, &s.prev, &s.cur, 1.0),
+        mine,
+        setup: None,
+        lab: Lab::default(),
         help: args.replay.is_none() && args.shot.is_none(),
         paused: args.shot.is_some(),
         s,
@@ -202,8 +244,8 @@ impl Game {
         // 겹치지 않게 좌우로 조금씩 흩는다.
         let shift = (self.s.cur.tick % 5) as f32 * 14.0 - 28.0;
         self.pops.push(Pop {
-            x: gt_view::sx(gt_view::to_px(x)) + shift,
-            y: gt_view::sy(gt_view::to_px(y)) - 10.0,
+            x: gt_view::to_px(x) + shift,
+            y: gt_view::to_px(y) + 10.0,
             age: 0.0,
             big,
             text,
@@ -233,15 +275,78 @@ impl Game {
     fn fresh(&mut self, seed: u64) {
         self.keep();
         self.s.restart(seed);
+        self.begin();
+    }
+
+    fn begin(&mut self) {
         self.saved = false;
         self.paused = false;
         self.clock = 0.0;
+        self.pops.clear();
+        self.tapped = Input::NONE;
+    }
+
+    /// 고른 직업, 장비, 난이도로 새 판을 연다.
+    fn challenge(&mut self, l: Loadout) {
+        self.keep();
+        match self.s.equip(l, fresh_seed()) {
+            Ok(()) => {
+                self.mine = l;
+                self.begin();
+            }
+            Err(e) => self.say(e),
+        }
+    }
+
+    /// 그리는 순간이 앞뒤 두 틱 사이의 어디쯤인가
+    fn alpha(&self) -> f32 {
+        if self.paused {
+            1.0
+        } else {
+            (self.clock * f64::from(TICKS_PER_SEC)).min(1.0) as f32
+        }
+    }
+
+    /// 창이 덮고 있어 전투가 멈춰 있는가
+    const fn covered(&self) -> bool {
+        self.help || self.setting.is_some() || self.setup.is_some() || self.lab.open
+    }
+
+    /// 카메라를 목표 쪽으로 부드럽게 옮긴다. 새 판처럼 멀리 바뀌면 바로 맞춘다.
+    fn follow(&mut self, dt: f32) {
+        let to = gt_view::aim(&self.s.content, &self.s.prev, &self.s.cur, self.alpha());
+        let far = (to[0] - self.cam[0]).hypot(to[1] - self.cam[1]) > 700.0;
+        for (at, (to, rate)) in self.cam.iter_mut().zip(to.into_iter().zip([10.0, 7.0])) {
+            let k = if far { 1.0 } else { 1.0 - (-dt * rate).exp() };
+            *at += (to - *at) * k;
+        }
+    }
+
+    /// 지금 내 설정으로 전략들을 겨루게 한다. 이미 한 설정이면 결과를 그대로 보여 준다.
+    fn experiment(&mut self) {
+        self.lab.open = true;
+        if self.lab.of == Some(self.mine) {
+            return;
+        }
+        let l = self.mine;
+        let c = match self.s.book.fit(&l) {
+            Ok(c) => c,
+            Err(e) => return self.say(e),
+        };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            // 받는 쪽이 먼저 사라졌으면 버려도 되는 결과다.
+            let _ = tx.send(lab::compare(&c, l, 0..LAB_FIGHTS, Human::default()));
+        });
+        self.lab.row = 0;
+        self.lab.of = Some(l);
+        self.lab.rows.clear();
+        self.lab.wait = Some(Mutex::new(rx));
     }
 
     fn show(&mut self, r: Replay) {
         self.keep();
-        self.saved = false;
-        self.paused = false;
+        self.begin();
         if let Err(e) = self.s.watch(r) {
             self.say(e);
         }
@@ -252,6 +357,24 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
     let hit = |k| keys.just_pressed(k);
     if g.setting.is_some() {
         change_keys(&keys, &mut g);
+        return;
+    }
+    if g.setup.is_some() {
+        choose(&keys, &mut g);
+        return;
+    }
+    if g.lab.open {
+        experiments(&keys, &mut g);
+        return;
+    }
+    if hit(KeyCode::F2) {
+        g.setup = Some((0, g.mine));
+        g.tapped = Input::NONE;
+        return;
+    }
+    if hit(KeyCode::F3) {
+        g.tapped = Input::NONE;
+        g.experiment();
         return;
     }
     if hit(KeyCode::KeyK) {
@@ -282,7 +405,8 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
         g.fresh(seed);
     }
     if hit(KeyCode::KeyN) {
-        g.fresh(fresh_seed());
+        let l = g.mine;
+        g.challenge(l);
     }
     if hit(KeyCode::KeyH) {
         g.boxes = !g.boxes;
@@ -323,14 +447,13 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
     if hit(KeyCode::KeyB) {
         let (c, seed) = (g.s.content.clone(), g.s.seed);
         if let Ok(mut b) = run::make_bot("rule", seed, 12) {
-            let r = run::fight(&c, seed, b.as_mut(), "rule").1;
+            let r = run::fight(&c, seed, b.as_mut(), "rule").1.with(g.s.loadout);
             g.show(r);
         }
     }
     if hit(KeyCode::KeyT) {
         if g.s.watch.is_some() {
-            g.saved = false;
-            g.paused = false;
+            g.begin();
             match g.s.chase() {
                 Ok(()) => g.say("푸른 그림자가 시범이에요. 함께 움직여 보세요"),
                 Err(e) => g.say(e),
@@ -354,6 +477,59 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
         if let Some(Err(e)) = to.map(|t| g.s.seek(t)) {
             g.say(e);
         }
+    }
+}
+
+/// 도전 설정 화면. 위아래로 줄을, 좌우로 값을 고른다.
+fn choose(keys: &ButtonInput<KeyCode>, g: &mut Game) {
+    let Some((row, mut l)) = g.setup else { return };
+    let hit = |k| keys.just_pressed(k);
+    let rows = overlay::SETUP_ROWS;
+    if hit(KeyCode::Escape) || hit(KeyCode::F2) {
+        g.setup = None;
+        g.tapped = Input::NONE;
+    } else if hit(KeyCode::ArrowDown) {
+        g.setup = Some(((row + 1) % rows, l));
+    } else if hit(KeyCode::ArrowUp) {
+        g.setup = Some(((row + rows - 1) % rows, l));
+    } else if hit(KeyCode::ArrowLeft) || hit(KeyCode::ArrowRight) {
+        let by = if hit(KeyCode::ArrowLeft) { -1 } else { 1 };
+        g.s.book.turn(&mut l, row, by);
+        g.setup = Some((row, l));
+    } else if hit(KeyCode::Enter) {
+        g.setup = None;
+        g.help = false;
+        g.challenge(l);
+        let file = g.keys_file.with_file_name("loadout.json");
+        if let Err(e) = l.save(&file) {
+            warn!("도전 설정을 저장하지 못함: {e}");
+        }
+    }
+}
+
+/// 전략 실험실 화면
+fn experiments(keys: &ButtonInput<KeyCode>, g: &mut Game) {
+    let hit = |k| keys.just_pressed(k);
+    let n = g.lab.rows.len();
+    if hit(KeyCode::Escape) || hit(KeyCode::F3) {
+        g.lab.open = false;
+        g.tapped = Input::NONE;
+    } else if n == 0 {
+    } else if hit(KeyCode::ArrowDown) {
+        g.lab.row = (g.lab.row + 1) % n;
+    } else if hit(KeyCode::ArrowUp) {
+        g.lab.row = (g.lab.row + n - 1) % n;
+    } else if hit(KeyCode::Enter)
+        && let Some(r) = g.lab.rows.get(g.lab.row)
+        && let Some(best) = r.best.clone()
+    {
+        let name = r.name;
+        g.lab.open = false;
+        g.help = false;
+        g.show(best);
+        g.say(format!(
+            "{name} 전략에서 가장 잘한 판이에요. T를 누르면 함께 해요"
+        ));
     }
 }
 
@@ -437,9 +613,30 @@ fn advance(
     if g.note_left <= 0.0 {
         g.note.clear();
     }
-    if g.help || g.setting.is_some() {
-        return;
+    let done = g
+        .lab
+        .wait
+        .as_ref()
+        .and_then(|w| w.lock().ok()?.try_recv().ok());
+    if let Some(rows) = done {
+        g.lab.rows = rows;
+        g.lab.wait = None;
     }
+    if !g.covered() {
+        play(&time, &keys, &bank, &mut commands, &mut g);
+    }
+    g.follow(dt);
+}
+
+/// 지난 시간만큼 전투를 진행한다.
+fn play(
+    time: &Time,
+    keys: &ButtonInput<KeyCode>,
+    bank: &sound::Bank,
+    commands: &mut Commands,
+    g: &mut Game,
+) {
+    let dt = time.delta_secs();
     let one = 1.0 / f64::from(TICKS_PER_SEC);
     if g.paused {
         if !keys.just_pressed(KeyCode::Period) {

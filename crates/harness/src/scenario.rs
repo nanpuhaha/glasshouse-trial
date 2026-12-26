@@ -81,6 +81,9 @@ pub struct Scenario {
     pub seed: u64,
     #[serde(default)]
     pub setup: Setup,
+    /// 연습실 대신 카메라가 따라다니는 넓은 온실에서 돈다
+    #[serde(default)]
+    pub greenhouse: bool,
     /// 이 시나리오에서만 쓰는 발판. 발판 규칙을 따로 떼어 시험할 때 쓴다.
     #[serde(default)]
     pub lines: Option<Vec<Line>>,
@@ -126,6 +129,8 @@ pub enum Expect {
     /// 가장 높이 오른 곳(픽셀, 양 끝 포함).
     PeakY(i32, i32),
     Ends(Outcome),
+    /// 끝났을 때 보스와 등불잡이 사이(픽셀, 양 끝 포함)
+    BossAway(i32, i32),
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -149,6 +154,9 @@ pub fn expand(script: &[(u32, String)]) -> Result<Vec<Input>, String> {
 /// 시나리오를 돌린다. 기록을 함께 돌려주므로 실패하면 그대로 증거가 된다.
 pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay, Content), String> {
     let mut c = c.clone();
+    if !sc.greenhouse {
+        c.stage = data::room()?;
+    }
     if let Some(l) = &sc.lines {
         c.stage.lines.clone_from(l);
         c.stage.climbs.clear();
@@ -234,6 +242,9 @@ pub fn run(c: &Content, sc: &Scenario) -> Result<(Report, Replay, Content), Stri
             Expect::EndY(a, b) => within(s.player.y, *a, *b),
             Expect::PeakY(a, b) => within(peak, *a, *b),
             Expect::Ends(o) => s.outcome == Some(*o),
+            Expect::BossAway(a, b) => {
+                within((s.boss_rect(c).center_x() - s.player.x).abs(), *a, *b)
+            }
         };
         if !ok {
             failures.push(format!(

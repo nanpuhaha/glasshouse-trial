@@ -1,0 +1,35 @@
+// 도전 전에 고르는 것들. 장비의 값은 data/spec.ron에 더해진다. 비율은 천분율, 시간은 틱
+(
+    gear: [
+        (slot: "무기", options: [
+            (name: "손질한 무기", note: "기본"),
+            (name: "벼린 무기", note: "공격력", add: (attack: 14)),
+            (name: "눈금 새긴 무기", note: "치명타", add: (crit_rate: 180, crit_damage: 100)),
+            (name: "송곳 무기", note: "방어 무시", add: (ignore_defense: 350, attack: 4)),
+        ]),
+        (slot: "외투", options: [
+            (name: "작업복", note: "기본"),
+            (name: "누빈 외투", note: "체력", add: (hp: 300)),
+            (name: "기름 먹인 외투", note: "상태이상 내성", add: (status_resist: 350, hp: 100)),
+            (name: "가벼운 외투", note: "보스 데미지", add: (boss_damage: 120, hp: -150)),
+        ]),
+        (slot: "장화", options: [
+            (name: "낡은 장화", note: "기본"),
+            (name: "용수철 장화", note: "점프", add: (jump: 60, speed: 40)),
+            (name: "바퀴 장화", note: "이동 속도", add: (speed: 140)),
+            (name: "쇠징 장화", note: "밀려나지 않음", add: (stance: 700)),
+        ]),
+        (slot: "장신구", options: [
+            (name: "없음", note: "기본"),
+            (name: "모래시계", note: "쿨타임 감소", add: (cooldown_cut: 60, cooldown_flat: 60)),
+            (name: "말린 꽃잎", note: "버프 시간", add: (buff_time: 300)),
+            (name: "물병", note: "MP", add: (mp: 120, stat: 5)),
+        ]),
+    ],
+    levels: [
+        (name: "연습", note: "전조가 길고 덜 아프다", boss_hp: 600, boss_damage: 600, telegraph: 1250, gap: 1400, lives: 5),
+        (name: "보통", note: "기준 난이도", boss_hp: 1000, boss_damage: 1000, telegraph: 1000, gap: 1000, lives: 3),
+        (name: "어려움", note: "전조가 짧고 쉴 틈이 적다", boss_hp: 1350, boss_damage: 1300, telegraph: 900, gap: 700, lives: 3),
+        (name: "극한", note: "한 번의 실수가 크다", boss_hp: 1600, boss_damage: 1700, telegraph: 820, gap: 450, lives: 1),
+    ],
+)

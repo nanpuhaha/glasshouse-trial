@@ -19,7 +19,9 @@ cargo gt run --bot rule --seeds 0..200
 cargo gt state --replay 기록.json --at 300 --until 310
 cargo gt replay data/golden
 cargo gt shot --replay 기록.json --at 300 --out 화면.png --boxes
+cargo gt --loadout 1,0,0,0,0,2 lab --seeds 0..24
 ```
+`--loadout`은 직업, 무기, 외투, 장화, 장신구, 난이도의 번호다. 시나리오는 작은 연습실(`data/stages/room.ron`)에서 돌고, `greenhouse: true`면 넓은 온실에서 돈다.
 결과는 JSON, 실패하면 종료 코드 1과 `evidence/` 폴더.
 
 ## 보스 패턴을 더할 때

@@ -1,6 +1,12 @@
 use std::collections::VecDeque;
 
-use gt_core::{Button, Content, Event, Input, State, content::StatusKind, px, rng::Rng, step};
+use gt_core::{
+    Button, Content, Event, Input, State,
+    content::{Effect, StatusKind},
+    px,
+    rng::Rng,
+    step,
+};
 
 use crate::sight::{Look, Sight};
 
@@ -68,11 +74,93 @@ impl<B: Bot> Bot for Delayed<B> {
 /// 보이는 공격을 잠깐 앞까지 그려 보고, 덜 맞고 더 때리는 동작을 고르는 기준 봇.
 /// 숨은 정보는 쓰지 않는다. `Sight::imagine`이 만든 상상 속 전투에서만 시험해 본다.
 pub struct RuleBot {
+    style: Style,
+    /// 사람처럼 가끔 새 판단 대신 하던 동작을 이어 갈 확률(천분율)
+    slip: u32,
+    rng: Rng,
     /// 보이는 화면이 늦은 만큼 공격을 앞으로 밀어 본다.
     lag: i32,
     plan: Plan,
     t: i32,
     last: Input,
+}
+
+/// 싸우는 방식. 전략 실험실이 이 값들을 바꿔 가며 견준다.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    pub name: &'static str,
+    pub idea: &'static str,
+    burst: Burst,
+    /// 피해를 주는 것과 맞지 않는 것 사이의 무게. 클수록 욕심을 낸다
+    greed: i64,
+    /// 공격이 닿는 거리의 천분율. 클수록 멀리 선다
+    stand: i32,
+    /// 등갓과 깜박임을 쓰는가
+    guard: bool,
+}
+
+/// 큰 기술을 언제 몰아 쓰는가
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Burst {
+    /// 준비, 바인드, 극딜을 잇고, 바인드가 없으면 준비와 극딜만 잇는다
+    Chain,
+    /// 차는 대로 쓴다
+    Now,
+    /// 과열이나 바인드 동안에만 쓴다
+    Window,
+}
+
+impl Style {
+    pub const ALL: [Style; 6] = [
+        Style {
+            name: "균형",
+            idea: "피하면서 틈마다 때리고, 큰 기술은 이어서 쓴다",
+            burst: Burst::Chain,
+            greed: 34,
+            stand: 700,
+            guard: true,
+        },
+        Style {
+            name: "안전 먼저",
+            idea: "공격 표시가 있으면 무조건 피하고 끝에서 때린다",
+            burst: Burst::Chain,
+            greed: 8,
+            stand: 950,
+            guard: true,
+        },
+        Style {
+            name: "맞딜",
+            idea: "작은 피해는 맞으면서 계속 때린다",
+            burst: Burst::Chain,
+            greed: 130,
+            stand: 600,
+            guard: true,
+        },
+        Style {
+            name: "바로 극딜",
+            idea: "큰 기술이 차는 대로 바로 쓴다",
+            burst: Burst::Now,
+            greed: 34,
+            stand: 700,
+            guard: true,
+        },
+        Style {
+            name: "틈 극딜",
+            idea: "과열이나 바인드 때까지 큰 기술을 아낀다",
+            burst: Burst::Window,
+            greed: 34,
+            stand: 700,
+            guard: true,
+        },
+        Style {
+            name: "맨몸 회피",
+            idea: "보호와 무적 기술 없이 움직임만으로 피한다",
+            burst: Burst::Chain,
+            greed: 34,
+            stand: 700,
+            guard: false,
+        },
+    ];
 }
 
 /// 몇 틱 동안 이어지는 간단한 동작
@@ -161,6 +249,9 @@ impl Plan {
 impl RuleBot {
     pub const fn new(lag: i32) -> Self {
         RuleBot {
+            style: Style::ALL[0],
+            slip: 0,
+            rng: Rng::new(0),
             lag,
             plan: Plan {
                 dir: 0,
@@ -169,6 +260,18 @@ impl RuleBot {
             t: THINK,
             last: Input::NONE,
         }
+    }
+
+    /// 손이 미끄러지는 봇. 난수는 전투의 난수와 따로 둔다.
+    pub const fn clumsy(mut self, slip: u32, seed: u64) -> Self {
+        self.slip = slip;
+        self.rng = Rng::new(seed ^ 0x0C1D_5EED_7A3B_11F0);
+        self
+    }
+
+    pub const fn style(mut self, s: Style) -> Self {
+        self.style = s;
+        self
     }
 
     /// 지금 화면만 보고 앞으로 n틱 동안 누를 버튼. 학습하는 AI에게 답을 알려 줄 때 쓴다.
@@ -200,7 +303,7 @@ impl RuleBot {
             .find(|x| (half..=wide).contains(x) && !bad(*x))
     }
 
-    fn score(c: &Content, from: &State, plan: Plan, goal: Option<i32>, until: i32) -> i64 {
+    fn score(&self, c: &Content, from: &State, plan: Plan, goal: Option<i32>, until: i32) -> i64 {
         let mut s = from.clone();
         let mut score = 0i64;
         let mut after = Plan {
@@ -226,9 +329,7 @@ impl RuleBot {
                     Event::Down { .. } => -4000,
                     Event::Status { .. } => -250,
                     Event::ShieldBlock { .. } => -40,
-                    Event::BossHit { damage, .. } => {
-                        damage as i64 * 1000 / c.boss.hp as i64 * 34 / 10
-                    }
+                    Event::BossHit { damage, .. } => damage as i64 * self.style.greed / 1800,
                     _ => 0,
                 };
             }
@@ -241,7 +342,8 @@ impl RuleBot {
             score -= ((g - p.x).abs() / px(1)) as i64 * 2;
         } else {
             let far = (s.boss_rect(c).center_x() - p.x).abs() / px(1);
-            score -= ((far - 120).max(0) + (60 - far).max(0)) as i64 / 4;
+            let want = self.stand(c) / px(1);
+            score -= ((far - want).max(0) + (want / 2 - far).max(0)) as i64 / 4;
         }
         // 쓸데없이 아껴 둔 기술을 쓰지 않게 한다.
         score
@@ -251,6 +353,22 @@ impl RuleBot {
                 Kind::UpJump | Kind::Teleport(_) => 25,
                 Kind::Press(_) => 90,
             }
+    }
+
+    /// 기본 공격이 닿는 거리(보스 몸통 가운데까지)
+    fn reach(c: &Content) -> i32 {
+        let hit = c.job.skills.iter().find(|k| k.button == Button::Attack);
+        let far = hit.and_then(|k| {
+            k.effects.iter().find_map(|e| match e {
+                Effect::Hit { reach, .. } => Some(*reach),
+                _ => None,
+            })
+        });
+        px(far.unwrap_or(100) - 10 + c.boss.w / 2)
+    }
+
+    fn stand(&self, c: &Content) -> i32 {
+        (Self::reach(c) as i64 * self.style.stand as i64 / 1000) as i32
     }
 
     fn think(&self, c: &Content, see: &Sight) -> Plan {
@@ -284,22 +402,38 @@ impl RuleBot {
             return press(Button::Potion);
         }
         let danger = !s.hazards.is_empty();
-        let reach = px(130) + see.boss.w / 2;
+        if !danger && (p.climb.is_some() || (p.grounded() && p.y > see.boss.h - px(30))) {
+            // 너무 높은 데서는 닿지 않는다. 한 층씩 내려간다.
+            return Plan {
+                dir: 0,
+                kind: Kind::DownJump,
+            };
+        }
+        let reach = Self::reach(c);
         let ready = far < reach && p.facing == to_boss && !p.has(StatusKind::Seal);
         if ready && !danger {
             let window =
                 matches!(see.look, Look::Overheat { left } if left > 150) || see.bound > 90;
-            if skill(Button::Burst) && skill(Button::Bind) && p.buff == 0 && skill(Button::Buff) {
-                return press(Button::Buff);
-            }
-            if skill(Button::Burst) && p.buff > 60 && skill(Button::Bind) {
-                return press(Button::Bind);
-            }
-            if skill(Button::Burst) && (window || p.buff > 0 || !skill(Button::Buff)) {
-                return press(Button::Burst);
-            }
-            if window && p.buff == 0 && skill(Button::Buff) {
-                return press(Button::Buff);
+            let (burst, bind, buff) = (
+                skill(Button::Burst),
+                skill(Button::Bind),
+                skill(Button::Buff),
+            );
+            let next = match self.style.burst {
+                Burst::Now if buff => Some(Button::Buff),
+                Burst::Now if burst => Some(Button::Burst),
+                Burst::Now if bind => Some(Button::Bind),
+                Burst::Chain | Burst::Window if burst && bind && p.buff == 0 && buff => {
+                    Some(Button::Buff)
+                }
+                Burst::Chain | Burst::Window if burst && p.buff > 60 && bind => Some(Button::Bind),
+                Burst::Chain if burst && (window || p.buff > 0 || !buff) => Some(Button::Burst),
+                Burst::Window if burst && window && !(buff && p.buff == 0) => Some(Button::Burst),
+                Burst::Chain | Burst::Window if window && p.buff == 0 && buff => Some(Button::Buff),
+                _ => None,
+            };
+            if let Some(b) = next {
+                return press(b);
             }
         }
 
@@ -310,6 +444,13 @@ impl RuleBot {
             kind: if far < reach { Kind::Hit } else { Kind::Walk },
         };
         if !danger {
+            if far > px(620) && p.grounded() && p.cd.teleport == 0 && c.job.moves.teleport.is_some()
+            {
+                return Plan {
+                    dir: to_boss,
+                    kind: Kind::Teleport(0),
+                };
+            }
             if far >= reach && far > px(330) && p.grounded() && p.cd.double_jump == 0 {
                 return Plan {
                     dir: to_boss,
@@ -361,8 +502,10 @@ impl RuleBot {
             dir: 0,
             kind: Kind::DownJump,
         });
-        plans.push(press(Button::Shield));
-        plans.push(press(Button::Phase));
+        if self.style.guard {
+            plans.push(press(Button::Shield));
+            plans.push(press(Button::Phase));
+        }
         // 하던 동작을 이어 가는 것도 후보다.
         let soon = s.hazards.iter().map(|h| h.delay).min().unwrap_or(0);
         let until = AHEAD.max((soon + 30).min(110));
@@ -371,7 +514,7 @@ impl RuleBot {
         plans
             .into_iter()
             .rev()
-            .map(|q| (Self::score(c, &s, q, goal, until), q))
+            .map(|q| (self.score(c, &s, q, goal, until), q))
             .max_by(best)
             .map_or(calm, |x| x.1)
     }
@@ -385,7 +528,9 @@ impl Bot for RuleBot {
             _ => THINK,
         };
         if self.t >= hold {
-            self.plan = self.think(c, see);
+            if self.slip == 0 || self.rng.below(1000) >= self.slip {
+                self.plan = self.think(c, see);
+            }
             self.t = 0;
         }
         let mut out = self.plan.input(self.t);
