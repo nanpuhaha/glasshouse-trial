@@ -1,0 +1,53 @@
+{
+  "seeds": [
+    10000,
+    10200
+  ],
+  "delay": 12,
+  "ppo": {
+    "fights": 200,
+    "win_rate": 1.0,
+    "timeouts": 0,
+    "hits": 3.955,
+    "median_win_sec": 57.3
+  },
+  "rule": {
+    "fights": 200,
+    "win_rate": 1.0,
+    "timeouts": 0,
+    "hits": 1.305,
+    "median_win_sec": 73.2
+  },
+  "ppo_slip_10pct": {
+    "fights": 200,
+    "win_rate": 1.0,
+    "timeouts": 0,
+    "hits": 4.265,
+    "median_win_sec": 57.6
+  },
+  "ppo_delay_plus_3": {
+    "fights": 200,
+    "win_rate": 1.0,
+    "timeouts": 0,
+    "hits": 4.01,
+    "median_win_sec": 57.1
+  },
+  "checks": {
+    "time_in_favorite_spot": 0.507,
+    "win_rate_of_copied_inputs": 0.0
+  },
+  "clean": {
+    "outcome": "Win",
+    "ticks": 2908,
+    "hits": 0,
+    "boss_hp": 0,
+    "seed": 10156
+  },
+  "fast": {
+    "outcome": "Win",
+    "ticks": 2908,
+    "hits": 0,
+    "boss_hp": 0,
+    "seed": 10156
+  }
+}
