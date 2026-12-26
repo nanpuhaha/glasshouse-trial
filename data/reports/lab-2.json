@@ -1,0 +1,296 @@
+{
+ "등불잡이, 보통": {
+  "delay": 18,
+  "loadout": "등불잡이, 보통",
+  "seeds": "0..100",
+  "slip": 500,
+  "strategies": [
+   {
+    "downs_x100": 14,
+    "idea": "작은 피해는 맞으면서 계속 때린다",
+    "name": "맞딜",
+    "style": 2,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 351,
+     "median_win_ticks": 3819,
+     "timeouts": 0,
+     "win_permille": 1000,
+     "wins": 100
+    }
+   },
+   {
+    "downs_x100": 16,
+    "idea": "큰 기술이 차는 대로 바로 쓴다",
+    "name": "바로 극딜",
+    "style": 3,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 257,
+     "median_win_ticks": 3994,
+     "timeouts": 0,
+     "win_permille": 1000,
+     "wins": 100
+    }
+   },
+   {
+    "downs_x100": 13,
+    "idea": "피하면서 틈마다 때리고, 큰 기술은 이어서 쓴다",
+    "name": "균형",
+    "style": 0,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 295,
+     "median_win_ticks": 4027,
+     "timeouts": 0,
+     "win_permille": 1000,
+     "wins": 100
+    }
+   },
+   {
+    "downs_x100": 30,
+    "idea": "보호와 무적 기술 없이 움직임만으로 피한다",
+    "name": "맨몸 회피",
+    "style": 5,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 427,
+     "median_win_ticks": 4098,
+     "timeouts": 0,
+     "win_permille": 1000,
+     "wins": 100
+    }
+   },
+   {
+    "downs_x100": 18,
+    "idea": "과열이나 바인드 때까지 큰 기술을 아낀다",
+    "name": "틈 극딜",
+    "style": 4,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 272,
+     "median_win_ticks": 4155,
+     "timeouts": 0,
+     "win_permille": 1000,
+     "wins": 100
+    }
+   },
+   {
+    "downs_x100": 11,
+    "idea": "공격 표시가 있으면 무조건 피하고 끝에서 때린다",
+    "name": "안전 먼저",
+    "style": 1,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 235,
+     "median_win_ticks": 4236,
+     "timeouts": 0,
+     "win_permille": 1000,
+     "wins": 100
+    }
+   }
+  ]
+ },
+ "등불잡이, 극한": {
+  "delay": 18,
+  "loadout": "등불잡이, 극한",
+  "seeds": "0..100",
+  "slip": 500,
+  "strategies": [
+   {
+    "downs_x100": 31,
+    "idea": "피하면서 틈마다 때리고, 큰 기술은 이어서 쓴다",
+    "name": "균형",
+    "style": 0,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 477,
+     "median_win_ticks": 6188,
+     "timeouts": 0,
+     "win_permille": 690,
+     "wins": 69
+    }
+   },
+   {
+    "downs_x100": 32,
+    "idea": "큰 기술이 차는 대로 바로 쓴다",
+    "name": "바로 극딜",
+    "style": 3,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 476,
+     "median_win_ticks": 6044,
+     "timeouts": 0,
+     "win_permille": 680,
+     "wins": 68
+    }
+   },
+   {
+    "downs_x100": 36,
+    "idea": "공격 표시가 있으면 무조건 피하고 끝에서 때린다",
+    "name": "안전 먼저",
+    "style": 1,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 519,
+     "median_win_ticks": 6741,
+     "timeouts": 0,
+     "win_permille": 640,
+     "wins": 64
+    }
+   },
+   {
+    "downs_x100": 37,
+    "idea": "작은 피해는 맞으면서 계속 때린다",
+    "name": "맞딜",
+    "style": 2,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 633,
+     "median_win_ticks": 5842,
+     "timeouts": 0,
+     "win_permille": 630,
+     "wins": 63
+    }
+   },
+   {
+    "downs_x100": 38,
+    "idea": "과열이나 바인드 때까지 큰 기술을 아낀다",
+    "name": "틈 극딜",
+    "style": 4,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 503,
+     "median_win_ticks": 6332,
+     "timeouts": 0,
+     "win_permille": 620,
+     "wins": 62
+    }
+   },
+   {
+    "downs_x100": 65,
+    "idea": "보호와 무적 기술 없이 움직임만으로 피한다",
+    "name": "맨몸 회피",
+    "style": 5,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 703,
+     "median_win_ticks": 6116,
+     "timeouts": 0,
+     "win_permille": 350,
+     "wins": 35
+    }
+   }
+  ]
+ },
+ "새총지기, 극한": {
+  "delay": 18,
+  "loadout": "새총지기, 극한",
+  "seeds": "0..100",
+  "slip": 500,
+  "strategies": [
+   {
+    "downs_x100": 34,
+    "idea": "과열이나 바인드 때까지 큰 기술을 아낀다",
+    "name": "틈 극딜",
+    "style": 4,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 476,
+     "median_win_ticks": 6938,
+     "timeouts": 0,
+     "win_permille": 660,
+     "wins": 66
+    }
+   },
+   {
+    "downs_x100": 35,
+    "idea": "큰 기술이 차는 대로 바로 쓴다",
+    "name": "바로 극딜",
+    "style": 3,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 437,
+     "median_win_ticks": 6615,
+     "timeouts": 0,
+     "win_permille": 650,
+     "wins": 65
+    }
+   },
+   {
+    "downs_x100": 38,
+    "idea": "공격 표시가 있으면 무조건 피하고 끝에서 때린다",
+    "name": "안전 먼저",
+    "style": 1,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 408,
+     "median_win_ticks": 7534,
+     "timeouts": 0,
+     "win_permille": 620,
+     "wins": 62
+    }
+   },
+   {
+    "downs_x100": 40,
+    "idea": "피하면서 틈마다 때리고, 큰 기술은 이어서 쓴다",
+    "name": "균형",
+    "style": 0,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 501,
+     "median_win_ticks": 6871,
+     "timeouts": 0,
+     "win_permille": 600,
+     "wins": 60
+    }
+   },
+   {
+    "downs_x100": 50,
+    "idea": "작은 피해는 맞으면서 계속 때린다",
+    "name": "맞딜",
+    "style": 2,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 545,
+     "median_win_ticks": 6420,
+     "timeouts": 0,
+     "win_permille": 500,
+     "wins": 50
+    }
+   },
+   {
+    "downs_x100": 85,
+    "idea": "보호와 무적 기술 없이 움직임만으로 피한다",
+    "name": "맨몸 회피",
+    "style": 5,
+    "summary": {
+     "broken": 0,
+     "fights": 100,
+     "hits_per_fight_x100": 650,
+     "median_win_ticks": 7037,
+     "timeouts": 0,
+     "win_permille": 150,
+     "wins": 15
+    }
+   }
+  ]
+ }
+}
