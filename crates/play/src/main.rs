@@ -176,7 +176,9 @@ fn main() -> Result<(), String> {
     // 열 수 없는 기록이어도 창은 띄우고 이유를 알린다.
     let mut trouble = String::new();
     if let Some(p) = &args.replay
-        && let Err(e) = Replay::load(p)
+        && let Err(e) = std::fs::read_to_string(p)
+            .map_err(|_| "기록 파일을 찾지 못했어요".to_string())
+            .and_then(|t| Replay::parse(&t))
             .and_then(|r| s.watch(r))
             .and_then(|()| s.seek(args.at))
     {
