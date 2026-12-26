@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, path::Path};
 use gt_core::Button;
 
 /// (파일에 적는 이름, 화면에 보이는 이름)
-pub const KEYS: [(&str, &str); 65] = [
+pub const KEYS: [(&str, &str); 64] = [
     ("ArrowLeft", "←"),
     ("ArrowRight", "→"),
     ("ArrowUp", "↑"),
@@ -66,7 +66,6 @@ pub const KEYS: [(&str, &str); 65] = [
     ("Numpad7", "숫자판 7"),
     ("Numpad8", "숫자판 8"),
     ("Numpad9", "숫자판 9"),
-    ("F5", "F5"),
     ("F6", "F6"),
     ("F7", "F7"),
     ("F8", "F8"),
@@ -89,6 +88,9 @@ const DEFAULT: [(Button, &str); Button::COUNT] = [
     (Button::Phase, "ShiftLeft"),
     (Button::Potion, "KeyC"),
     (Button::Cleanse, "KeyV"),
+    (Button::Hold, "KeyX"),
+    (Button::Flick, "KeyZ"),
+    (Button::Plant, "KeyG"),
 ];
 
 pub const fn title(b: Button) -> &'static str {
@@ -109,6 +111,9 @@ pub const fn title(b: Button) -> &'static str {
         Button::Phase => "무적기",
         Button::Potion => "물약",
         Button::Cleanse => "이슬병",
+        Button::Hold => "누르고 있는 스킬",
+        Button::Flick => "모아 쓰는 스킬",
+        Button::Plant => "세워 두는 스킬",
     }
 }
 
@@ -218,10 +223,10 @@ mod tests {
             (m.key(Button::Dash), m.key(Button::Jump)),
             ("Space", "KeyF")
         );
-        assert_eq!(m.set(Button::Dash, "KeyV"), Ok(None));
+        assert_eq!(m.set(Button::Dash, "KeyY"), Ok(None));
         assert!(m.set(Button::Dash, "KeyR").is_err(), "메뉴가 쓰는 키");
         assert_eq!(
-            m.set(Button::Dash, "KeyV"),
+            m.set(Button::Dash, "KeyY"),
             Ok(None),
             "같은 키를 다시 골라도 그대로"
         );

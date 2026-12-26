@@ -104,6 +104,9 @@ pub struct Rules {
     pub respawn_invuln: i32,
     pub hurt_invuln: i32,
     pub block_invuln: i32,
+    /// 보스가 움직이기 전에 준비하는 시간과, 그때 차 있는 게이지(천분율)
+    pub prep: i32,
+    pub start_gauge: i32,
     pub potion: Potion,
     pub cleanse: Cleanse,
     /// 묶인 보스에게 최대 체력의 이만큼(천분율)을 넣으면 묶임이 끝까지 늘어난다
@@ -241,7 +244,35 @@ pub struct Skill {
     /// 쓰는 동안 걷는 속도
     #[serde(default)]
     pub move_permille: i32,
+    /// 이만큼 모아 두고 잇달아 쓸 수 있다. 하나씩 cooldown마다 다시 찬다
+    #[serde(default = "one")]
+    pub charges: i32,
+    /// 버튼을 누르고 있는 동안 이어진다
+    #[serde(default)]
+    pub hold: Option<Hold>,
     pub effects: Vec<Effect>,
+}
+
+const fn one() -> i32 {
+    1
+}
+
+/// 선딜이 끝난 자리에서 버튼을 뗄 때까지, 길어도 most틱 멈춰 있는다.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Hold {
+    /// 누르는 동안 every틱마다 때리고 그때마다 mp를 쓴다
+    Stream { every: i32, most: i32, mp: i32 },
+    /// 놓을 때 한 번 때린다. 오래 당길수록 세지고, 바로 놓으면 weak(천분율)만큼만 아프다
+    Draw { most: i32, weak: i32 },
+}
+
+impl Hold {
+    pub const fn most(&self) -> i32 {
+        match self {
+            Hold::Stream { most, .. } | Hold::Draw { most, .. } => *most,
+        }
+    }
 }
 
 impl Skill {
@@ -267,6 +298,15 @@ pub enum Effect {
     Invuln { ticks: i32 },
     /// 잠시 데미지가 오른다
     Buff { ticks: i32, damage: i32 },
+    /// 발 앞에 세워 두면 ticks 동안 every틱마다 둘레의 보스를 때린다. 하나만 세울 수 있다
+    Place {
+        ticks: i32,
+        every: i32,
+        w: i32,
+        h: i32,
+        permille: i32,
+        lines: i32,
+    },
     /// 보스를 멈춘다. 풀린 뒤 resist 동안은 다시 걸리지 않는다.
     /// 묶인 동안 피해를 넣은 만큼 stretch(천분율)까지 길어진다
     Bind {
@@ -285,6 +325,8 @@ pub struct Spec {
     pub mp: i32,
     /// 몇 틱마다 MP가 1 차는가
     pub mp_regen: i32,
+    /// 스킬의 선딜과 후딜이 빨라지는 정도. 도전 설정을 맞출 때 스킬 시간에 미리 반영한다
+    pub attack_speed: i32,
     pub speed: i32,
     pub jump: i32,
     pub attack: i32,
@@ -579,6 +621,11 @@ impl Content {
         )?;
         ck(p.speed > 0 && p.jump > 0, "speed와 jump는 1 이상")?;
         ck((1..=1000).contains(&p.mastery), "mastery는 1~1000")?;
+        ck((0..=400).contains(&p.attack_speed), "attack_speed는 0~400")?;
+        ck(
+            r.prep >= 0 && (0..=1000).contains(&r.start_gauge),
+            "prep은 0 이상, start_gauge는 0~1000",
+        )?;
         ck((0..=900).contains(&p.cooldown_cut), "cooldown_cut은 0~900")?;
         ck(
             p.cooldown_flat >= 0 && p.cooldown_floor >= 0,
@@ -619,6 +666,21 @@ impl Content {
             if !s.instant && s.cancel_at <= s.startup && s.cancel_at < s.total() {
                 return bad("cancel_at은 선딜보다 뒤여야 함");
             }
+            if s.charges < 1 || (s.charges > 1 && s.cooldown < 1) {
+                return bad("charges는 1 이상, 모으는 스킬은 cooldown도 1 이상");
+            }
+            if let Some(h) = &s.hold {
+                let ok = match h {
+                    Hold::Stream { every, most, mp } => *every > 0 && most >= every && *mp >= 0,
+                    Hold::Draw { most, weak } => {
+                        *most > 0 && (1..=1000).contains(weak) && s.active > 1
+                    }
+                };
+                let only_hits = s.effects.iter().all(|e| matches!(e, Effect::Hit { .. }));
+                if !ok || s.instant || s.repeat || !only_hits {
+                    return bad("hold의 값이 잘못됨");
+                }
+            }
             if j.skills[..i]
                 .iter()
                 .any(|o| o.id == s.id || o.button == s.button)
@@ -634,6 +696,14 @@ impl Content {
                         lines,
                         ..
                     } => *reach > 0 && *h > 0 && *permille > 0 && *lines > 0 && s.active > 0,
+                    Effect::Place {
+                        ticks,
+                        every,
+                        w,
+                        h,
+                        permille,
+                        lines,
+                    } => ticks > every && [every, w, h, permille, lines].iter().all(|v| **v > 0),
                     Effect::Shield { ticks } | Effect::Invuln { ticks } => *ticks > 0,
                     Effect::Buff { ticks, damage } => *ticks > 0 && *damage >= 0,
                     Effect::Bind {

@@ -41,6 +41,7 @@ mod tests {
             hp: 100,
             mp: 0,
             mp_regen: 1,
+            attack_speed: 0,
             speed: 1000,
             jump: 1000,
             attack: 100,

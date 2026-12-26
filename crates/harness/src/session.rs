@@ -196,6 +196,10 @@ impl Session {
             }
             return;
         }
+        // 준비 시간은 버틴 시간으로 세지 않는다.
+        if self.cur.prep > 0 {
+            return;
+        }
         d.elapsed += 1;
         if ended
             || ev
@@ -373,7 +377,7 @@ mod tests {
             hits += s
                 .tick(Input::NONE)
                 .iter()
-                .filter(|e| matches!(e, Event::PlayerHit { .. }))
+                .filter(|e| matches!(e, Event::PlayerHit { .. } | Event::Touch { .. }))
                 .count();
             if s.drill.as_ref().unwrap().tries == 3 {
                 break;

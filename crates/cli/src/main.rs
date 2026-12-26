@@ -200,6 +200,8 @@ fn count(book: &Book, path: &Path) -> Result<(Value, bool), String> {
         .collect();
     let v = json!({
         "ticks": t.ticks, "damage": t.total, "skills": skills, "patterns": patterns,
+        "touches": t.touches,
+        "touch_damage": t.touch_damage,
         "buffed_permille": gt_harness::Tally::permille(t.buffed, t.total),
         "open_permille": gt_harness::Tally::permille(t.open, t.total),
     });

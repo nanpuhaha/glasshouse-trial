@@ -31,6 +31,8 @@ pub struct Setup {
     pub overheat: Option<i32>,
     /// 다시 묶이기까지 남은 틱
     pub bind_resist: Option<i32>,
+    /// 준비 시간
+    pub prep: Option<i32>,
 }
 
 impl Setup {
@@ -45,9 +47,9 @@ impl Setup {
         if let Some(hp) = self.hp {
             s.player.hp = hp;
         }
-        if let Some(g) = self.gauge {
-            s.player.gauge = g;
-        }
+        // 따로 적지 않으면 준비 시간 없이 빈 게이지로 바로 시작한다.
+        s.player.gauge = self.gauge.unwrap_or(0);
+        s.prep = self.prep.unwrap_or(0);
         for (k, t) in &self.status {
             s.player.status[*k as usize] = *t;
         }

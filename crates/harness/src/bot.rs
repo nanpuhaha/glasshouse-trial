@@ -181,6 +181,8 @@ enum Kind {
     DownJump,
     Teleport(i32),
     Press(Button),
+    /// 누르고 있는다
+    Keep(Button),
 }
 
 /// 다시 생각하기까지의 틱. 사람도 매 틱 마음을 바꾸지는 못한다.
@@ -235,6 +237,12 @@ impl Plan {
                 if on(0) {
                     i = i.with(Button::Teleport);
                 }
+            }
+            Kind::Keep(b) => {
+                if t >= 1 {
+                    i = Input::NONE;
+                }
+                i = i.with(b);
             }
             Kind::Press(b) => {
                 if on(0) {
@@ -353,6 +361,8 @@ impl RuleBot {
                 Kind::Walk | Kind::Hit => 0,
                 Kind::Jump(_) | Kind::Double | Kind::DownJump => 6,
                 Kind::UpJump | Kind::Teleport(_) => 25,
+                Kind::Press(Button::Flick) => 12,
+                Kind::Keep(_) => 40,
                 Kind::Press(_) => 90,
             }
     }
@@ -388,10 +398,7 @@ impl RuleBot {
                 .skills
                 .iter()
                 .position(|k| k.button == b)
-                .is_some_and(|i| {
-                    let k = &c.job.skills[i];
-                    p.skill_cd[i] == 0 && p.mp >= k.mp && p.gauge >= k.gauge
-                })
+                .is_some_and(|i| p.ready(c, i))
         };
         if p.has(StatusKind::Stone) {
             let dir = if p.mash == 1 { -1 } else { 1 };
@@ -415,6 +422,21 @@ impl RuleBot {
             };
         }
         let reach = Self::reach(c);
+        if s.prep > 0 {
+            // 준비 시간에는 자리를 잡고, 깨어나기 직전에 세워 둘 것을 세운다.
+            let near = far < self.stand(c);
+            if s.prep < 30 && far < px(150) && skill(Button::Plant) {
+                return press(Button::Plant);
+            }
+            return Plan {
+                dir: if near && p.facing == to_boss {
+                    0
+                } else {
+                    to_boss
+                },
+                kind: Kind::Walk,
+            };
+        }
         let ready = far < reach && p.facing == to_boss && !p.has(StatusKind::Seal);
         if ready && !danger {
             let window =
@@ -462,13 +484,38 @@ impl RuleBot {
                     kind: Kind::Double,
                 };
             }
+            // 하던 스킬을 끝까지 누르거나, 넉넉할 때 새로 누른다.
+            let on = p.cast.is_some_and(|k| {
+                let s = &c.job.skills[k.skill as usize];
+                s.hold
+                    .is_some_and(|h| k.t <= s.startup && k.held < h.most())
+            });
+            let keep = Plan {
+                // 누르면서도 걸을 수 있으니, 이미 보고 있으면 제자리에 선다.
+                dir: if p.facing == to_boss { 0 } else { to_boss },
+                kind: Kind::Keep(Button::Hold),
+            };
+            if on && far < reach {
+                return keep;
+            }
+            if ready && far < px(170) && skill(Button::Plant) {
+                return press(Button::Plant);
+            }
             if ready && skill(Button::Strong) {
                 return press(Button::Strong);
+            }
+            // 보스가 멈춰 있는 틈에만 길게 누른다.
+            let free = see.bound > 60 || matches!(see.look, Look::Overheat { left } if left > 60);
+            if free && ready && !skill(Button::Burst) && skill(Button::Hold) {
+                return keep;
+            }
+            if ready && skill(Button::Flick) {
+                return press(Button::Flick);
             }
             return calm;
         }
 
-        let mut plans = vec![calm, press(Button::Strong)];
+        let mut plans = vec![calm, press(Button::Strong), press(Button::Flick)];
         for dir in [0, -1, 1] {
             plans.push(Plan {
                 dir,
@@ -545,7 +592,12 @@ impl Bot for RuleBot {
             for b in Button::ALL {
                 let held = matches!(
                     b,
-                    Button::Left | Button::Right | Button::Up | Button::Down | Button::Attack
+                    Button::Left
+                        | Button::Right
+                        | Button::Up
+                        | Button::Down
+                        | Button::Attack
+                        | Button::Hold
                 );
                 if !held && self.last.has(b) && out.has(b) {
                     out = out.without(b);

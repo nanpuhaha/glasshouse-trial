@@ -21,6 +21,7 @@ use gt_core::{Button, Event as Hit, Input, TICKS_PER_SEC};
 use gt_harness::{
     Keymap, Loadout, Replay, Session, data, keymap,
     lab::{self, Human, Row},
+    records::{self, Entry},
     run,
 };
 
@@ -83,6 +84,8 @@ struct Game {
     setup: Option<(usize, Loadout)>,
     /// 전투 분석 창
     review: bool,
+    /// 내 기록 목록: (고른 줄, 기록들)
+    records: Option<(usize, Vec<Entry>)>,
     lab: Lab,
 }
 
@@ -95,6 +98,9 @@ struct Lab {
     rows: Vec<Row>,
     wait: Option<Mutex<mpsc::Receiver<Vec<Row>>>>,
 }
+
+/// 목록에 보이는 기록 수
+const RECORDS: usize = 10;
 
 /// 전략마다 싸우는 판 수
 const LAB_FIGHTS: u64 = 24;
@@ -121,7 +127,7 @@ const CODES: [(&str, KeyCode); keymap::KEYS.len()] = {
         Backquote Insert Delete Home End PageUp PageDown KeyA KeyC KeyD KeyE KeyF KeyG KeyI KeyJ
         KeyL KeyO KeyQ KeyS KeyU KeyV KeyW KeyX KeyY KeyZ Digit4 Digit5 Digit6 Digit7 Digit8 Digit9
         Digit0 Numpad0 Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6 Numpad7 Numpad8 Numpad9
-        F5 F6 F7 F8
+        F6 F7 F8
     }
 };
 
@@ -167,17 +173,19 @@ fn main() -> Result<(), String> {
             (l, Session::open(book, l, seed)?)
         }
     };
-    if let Some(p) = &args.replay {
-        s.watch(Replay::load(p)?)?;
-        s.seek(args.at)?;
+    // 열 수 없는 기록이어도 창은 띄우고 이유를 알린다.
+    let mut trouble = String::new();
+    if let Some(p) = &args.replay
+        && let Err(e) = Replay::load(p)
+            .and_then(|r| s.watch(r))
+            .and_then(|()| s.seek(args.at))
+    {
+        trouble = e;
     }
-    let (keys, trouble) = match Keymap::load(&file) {
-        Ok(k) => (k, String::new()),
-        Err(e) => (
-            Keymap::default(),
-            format!("키 설정을 읽지 못해 기본 키로 시작해요: {e}"),
-        ),
-    };
+    let keys = Keymap::load(&file).unwrap_or_else(|e| {
+        trouble = format!("키 설정을 읽지 못해 기본 키로 시작해요: {e}");
+        Keymap::default()
+    });
     let game = Game {
         keys,
         keys_file: file,
@@ -187,6 +195,7 @@ fn main() -> Result<(), String> {
         mine,
         setup: None,
         review: false,
+        records: None,
         lab: Lab::default(),
         help: args.replay.is_none() && args.shot.is_none(),
         paused: args.shot.is_some(),
@@ -312,7 +321,12 @@ impl Game {
 
     /// 창이 덮고 있어 전투가 멈춰 있는가
     const fn covered(&self) -> bool {
-        self.help || self.setting.is_some() || self.setup.is_some() || self.lab.open || self.review
+        self.help
+            || self.setting.is_some()
+            || self.setup.is_some()
+            || self.records.is_some()
+            || self.lab.open
+            || self.review
     }
 
     /// 카메라를 목표 쪽으로 부드럽게 옮긴다. 새 판처럼 멀리 바뀌면 바로 맞춘다.
@@ -366,6 +380,10 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
         choose(&keys, &mut g);
         return;
     }
+    if g.records.is_some() {
+        browse(&keys, &mut g);
+        return;
+    }
     if g.lab.open {
         experiments(&keys, &mut g);
         return;
@@ -390,6 +408,12 @@ fn commands_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<Game>) {
     if hit(KeyCode::F3) {
         g.tapped = Input::NONE;
         g.experiment();
+        return;
+    }
+    if hit(KeyCode::F5) {
+        g.keep();
+        g.records = Some((0, records::recent(&g.s.book, &g.save, RECORDS)));
+        g.tapped = Input::NONE;
         return;
     }
     if hit(KeyCode::KeyK) {
@@ -519,6 +543,32 @@ fn choose(keys: &ButtonInput<KeyCode>, g: &mut Game) {
         if let Err(e) = l.save(&file) {
             warn!("도전 설정을 저장하지 못함: {e}");
         }
+    }
+}
+
+/// 내 기록 화면. 볼 수 없는 기록을 고르면 이유를 알린다.
+fn browse(keys: &ButtonInput<KeyCode>, g: &mut Game) {
+    let hit = |k| keys.just_pressed(k);
+    let Some((row, list)) = &mut g.records else {
+        return;
+    };
+    let n = list.len();
+    if hit(KeyCode::Escape) || hit(KeyCode::F5) {
+        g.records = None;
+        g.tapped = Input::NONE;
+    } else if n == 0 {
+    } else if hit(KeyCode::ArrowDown) {
+        *row = (*row + 1) % n;
+    } else if hit(KeyCode::ArrowUp) {
+        *row = (*row + n - 1) % n;
+    } else if hit(KeyCode::Enter)
+        && let Ok(r) = &list[*row].replay
+    {
+        let r = r.clone();
+        g.records = None;
+        g.help = false;
+        g.show(r);
+        g.say("내가 한 판이에요. ← →로 넘겨 보고, 1을 누르면 거기서 이어서 해요");
     }
 }
 
@@ -686,6 +736,15 @@ fn play(
                 Hit::Bind { ok: false } => {
                     let r = g.s.cur.boss_rect(&g.s.content);
                     g.pop(r.center_x(), r.top(), "묶기 저항".into(), false);
+                }
+                Hit::Touch { damage } => {
+                    g.player_flash = 1.0;
+                    let r = g.s.cur.player_rect(&g.s.content);
+                    g.pop(r.center_x(), r.top(), format!("-{damage} 부딪힘"), false);
+                }
+                Hit::Cleanse => {
+                    let r = g.s.cur.player_rect(&g.s.content);
+                    g.pop(r.center_x(), r.top(), "맑아짐".into(), false);
                 }
                 _ => {}
             }

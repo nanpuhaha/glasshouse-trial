@@ -4,7 +4,7 @@
     name: "유리 온실",
     width: 3000,
     ceiling: 1000,
-    time_limit: 14400, // 240초
+    time_limit: 14640, // 준비 4초 + 240초
     player_start: 1200,
     boss_start: 1560,
     lines: [

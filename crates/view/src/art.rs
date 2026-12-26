@@ -1,13 +1,14 @@
 use std::f32::consts::{PI, TAU};
 
 use gt_core::{
-    Content, State,
-    content::{ClimbKind, Effect, Look, Shape as Form, StatusKind},
+    Button, Content, State,
+    content::{ClimbKind, Effect, Hold, Look, Shape as Form, StatusKind},
     state::{BossMode, Hazard},
 };
 
 use crate::{
     FLOOR, HEIGHT, WIDTH,
+    hud::{INK, PAPER},
     shape::{Align, Color, Scene},
     sx, sy, to_px,
 };
@@ -769,6 +770,66 @@ fn seeds(s: &mut Scene, from: [f32; 2], to: [f32; 2], half: f32, q: f32, strong:
     }
 }
 
+/// 바닥에 세워 둔 촛대나 바람개비. 닿는 자리는 옅은 테두리로 보인다.
+pub fn placed(s: &mut Scene, c: &Content, cur: &State) {
+    let (Some(k), Some(r)) = (cur.placed, cur.placed_rect(c)) else {
+        return;
+    };
+    let time = cur.tick as f32;
+    let fade = (k.left as f32 / 30.0).min(1.0);
+    let (x, y) = (sx(to_px(k.x)), sy(to_px(k.y)));
+    let (w, h) = (to_px(r.w), to_px(r.h));
+    s.rect(x - w / 2.0, y - h, w, h, FLAME.a(0.05 * fade));
+    for side in [-1.0, 1.0] {
+        let ex = x + side * w / 2.0;
+        s.line([ex, y], [ex, y - h * 0.35], 2.0, FLAME.a(0.4 * fade));
+    }
+    if c.job.moves.teleport.is_none() {
+        // 바람개비
+        s.line([x, y], [x, y - 58.0], 4.0, COPPER_DARK.a(fade));
+        for n in 0..4 {
+            let a = time * 0.13 + n as f32 * TAU / 4.0;
+            let at = |a: f32, r: f32| [x + a.cos() * r, y - 58.0 + a.sin() * r];
+            let col = if n % 2 == 0 { FLAME } else { GLASS };
+            s.poly(&[at(a, 0.0), at(a, 24.0), at(a + 0.7, 15.0)], col.a(fade));
+        }
+        s.circle(x, y - 58.0, 3.5, PAPER.a(fade));
+        for n in 0..6 {
+            let q = (time * 0.011 + n as f32 / 6.0).fract();
+            let up = (time * 0.05 + n as f32 * 1.7).sin();
+            s.circle(
+                x + (q - 0.5) * w,
+                y - h * 0.45 + up * h * 0.3,
+                2.6,
+                PAPER.a(0.7 * fade),
+            );
+        }
+    } else {
+        // 세 갈래 촛대
+        s.rect(x - 13.0, y - 5.0, 26.0, 5.0, COPPER_DARK.a(fade));
+        s.line([x, y - 4.0], [x, y - 46.0], 4.0, COPPER.a(fade));
+        s.line(
+            [x - 17.0, y - 34.0],
+            [x + 17.0, y - 34.0],
+            3.0,
+            COPPER.a(fade),
+        );
+        for (dx, up) in [(-17.0, 34.0), (0.0, 46.0), (17.0, 34.0)] {
+            let sway = (time * 0.17 + dx).sin();
+            s.rect(x + dx - 3.0, y - up - 11.0, 6.0, 11.0, PAPER.a(fade));
+            s.circle(x + dx, y - up - 16.0, 13.0 + sway, FLAME.a(0.2 * fade));
+            s.poly(
+                &[
+                    [x + dx - 3.5, y - up - 12.0],
+                    [x + dx + sway * 1.5, y - up - 25.0],
+                    [x + dx + 3.5, y - up - 12.0],
+                ],
+                FLAME.a(fade),
+            );
+        }
+    }
+}
+
 pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32, flash: f32) {
     let p = &cur.player;
     if p.down > 0 {
@@ -913,6 +974,8 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
     let mut ang: f32 = -0.75;
     let mut len = 34.0;
     let mut power: f32 = 0.0;
+    let holding = p.holding(c);
+    let blowing = matches!(holding, Some((k, _)) if matches!(k.hold, Some(Hold::Stream { .. })));
     let hit = p.casting(c).and_then(|(k, t)| {
         k.effects.iter().find_map(|e| match e {
             Effect::Hit { reach, y, h, .. } => Some((k, t, *reach, *y, *h)),
@@ -929,11 +992,54 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
         power = (t as f32 / k.startup.max(1) as f32).min(1.0);
     }
     if let Some((k, t, reach, y, tall)) = hit {
-        let t = t as f32 + alpha;
+        // 누르고 있는 동안에는 선딜이 끝난 자세로 머문다.
+        let wait = holding.is_some();
+        let t = t as f32 + if wait { 0.0 } else { alpha };
         let (su, ac) = (k.startup as f32, k.active as f32);
         let reach = reach as f32;
-        if t < su {
-            ang = -0.75 - 1.5 * (t / su);
+        let drawn = wait && !blowing;
+        if t < su || drawn {
+            ang = -0.75 - 1.5 * (t / su).min(1.0);
+        } else if blowing {
+            // 풀무질: 앞으로 넓어지며 일렁이는 불길
+            ang = -0.15 + (time * 0.5).sin() * 0.06;
+            len = 44.0;
+            power = 1.0;
+            let cy = foot - y as f32 - tall as f32 / 2.0;
+            for n in 0..9 {
+                let q = ((n as f32 / 9.0) + time * 0.045).fract();
+                let up = (time * 0.31 + n as f32 * 2.1).sin();
+                s.circle(
+                    mid + d * (34.0 + (reach - 44.0) * q),
+                    cy + up * tall as f32 * 0.34 * q,
+                    5.0 + 13.0 * q,
+                    FLAME.mix(Color::hex(0xff_6a_3c), q).a(0.62 * (1.15 - q)),
+                );
+            }
+        } else if k.button == Button::Flick {
+            // 가볍게 던지는 것: 작은 알갱이 하나가 날아간다
+            let q = ((t - su) / (ac + 3.0)).min(1.0);
+            ang = -0.5;
+            let cy = foot - y as f32 - tall as f32 / 2.0;
+            let at = [
+                mid + d * (24.0 + (reach - 24.0) * q),
+                cy - (q * 3.1).sin() * 9.0,
+            ];
+            let fade = 1.0 - (q - 0.8).max(0.0) * 4.0;
+            if sling {
+                s.circle(at[0], at[1], 6.0, Color::hex(0xa8_70_3a).a(fade));
+                s.rect(
+                    at[0] - 6.0,
+                    at[1] - 7.0,
+                    12.0,
+                    4.0,
+                    Color::hex(0x5d_3d_24).a(fade),
+                );
+            } else {
+                s.line([at[0] - d * 13.0, at[1] + 2.0], at, 2.5, PAPER.a(fade));
+                s.circle(at[0], at[1], 5.0, Color::hex(0xff_8a_3c).a(fade));
+                s.circle(at[0], at[1], 10.0, FLAME.a(0.3 * fade));
+            }
         } else {
             let q = ((t - su) / (ac + 3.0)).min(1.0);
             ang = -2.2 + 2.6 * q;
@@ -983,7 +1089,14 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
     }
     if sling {
         // 갈라진 가지와 고무줄. 쏘기 전에 뒤로 당긴다.
-        let pull = if ang < -0.8 && power < 0.2 { 12.0 } else { 0.0 };
+        let pull = match holding {
+            Some((k, n)) => {
+                let most = k.hold.map_or(1, |h| h.most());
+                12.0 + 16.0 * n as f32 / most as f32
+            }
+            None if ang < -0.8 && power < 0.2 => 12.0,
+            None => 0.0,
+        };
         let (hx, hy) = (mid + d * 15.0, foot - 27.0);
         s.line([hx, hy + 9.0], [hx, hy - 2.0], 4.0, body(hood));
         for up in [-1.0, 1.0] {
@@ -1016,6 +1129,20 @@ pub fn player(s: &mut Scene, c: &Content, prev: &State, cur: &State, alpha: f32,
         );
         s.rect(lamp[0] - 5.0, lamp[1] - 6.0, 10.0, 12.0, body(COPPER_DARK));
         s.circle(lamp[0], lamp[1], 4.2, body(Color::hex(0xff_ee_b0)));
+    }
+
+    if let Some((k, n)) = holding {
+        // 머리 위 막대: 얼마나 오래 눌렀는지
+        let f = n as f32 / k.hold.map_or(1, |h| h.most()) as f32;
+        let top = foot - h - 14.0;
+        s.rect(mid - 23.0, top - 1.0, 46.0, 7.0, INK.a(0.8));
+        s.rect(
+            mid - 22.0,
+            top,
+            44.0 * f,
+            5.0,
+            if f >= 1.0 { WHITE } else { FLAME },
+        );
     }
 
     if p.shield > 0 {

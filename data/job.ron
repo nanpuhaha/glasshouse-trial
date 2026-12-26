@@ -35,5 +35,18 @@
             effects: [Bind(ticks: 300, resist: 2700, stretch: 300)]),
         (id: "flicker", name: "깜박임", button: Phase, mp: 30, cooldown: 1800, instant: true,
             effects: [Invuln(ticks: 70)]),
+        // 누르고 있으면 등불에 바람을 불어 앞으로 불길이 이어진다. 걸으면서도 쓴다
+        (id: "bellows", name: "풀무질", button: Hold, mp: 4, gauge_gain: 2, cooldown: 480,
+            startup: 9, active: 1, recovery: 10, cancel_at: 11, move_permille: 550,
+            hold: Stream(every: 6, most: 78, mp: 1),
+            effects: [Hit(reach: 175, y: 4, h: 56, permille: 1800, lines: 1)]),
+        // 두 개까지 모아 두었다가 움직이면서 던진다
+        (id: "match", name: "성냥 튕기기", button: Flick, mp: 6, gauge_gain: 4, cooldown: 300, charges: 2,
+            startup: 4, active: 3, recovery: 6, cancel_at: 8, move_permille: 1000,
+            effects: [Hit(reach: 240, y: 14, h: 30, permille: 1900, lines: 1)]),
+        // 세워 두면 둘레를 태운다. 보스가 설 자리를 읽고 놓는다
+        (id: "candle", name: "촛대 세우기", button: Plant, mp: 30, cooldown: 1500,
+            startup: 12, active: 1, recovery: 10, cancel_at: 14, move_permille: 0,
+            effects: [Place(ticks: 720, every: 45, w: 280, h: 110, permille: 850, lines: 1)]),
     ],
 )

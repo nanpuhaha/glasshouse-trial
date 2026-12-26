@@ -30,6 +30,8 @@
     (name: "가만히 있으면 보스가 걸어와 몸으로 밀치지 않는다", greenhouse: true, seed: 3, setup: (player_x: 1200, boss_x: 1700, wait: 100000),
         inputs: [], ticks: 600, expect: [NotHit]),
 
+    (name: "가까이 서 있는 사람에게 보스가 걸어와 부딪히지 않는다", seed: 1, setup: (player_x: 620, boss_x: 622, wait: 400),
+        inputs: [], ticks: 390, expect: [NotHit]),
     (name: "구석을 막고 있으면 물러난 뒤에 공격한다", greenhouse: true, seed: 1, setup: (player_x: 60, boss_x: 160, pattern: Some("pots"), wait: 1),
         inputs: [], ticks: 60, expect: [NotHit, BossAway(180, 400)]),
 

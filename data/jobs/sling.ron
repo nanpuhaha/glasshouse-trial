@@ -34,5 +34,18 @@
             effects: [Bind(ticks: 270, resist: 2700, stretch: 300)]),
         (id: "husk", name: "껍데기 속으로", button: Phase, mp: 30, cooldown: 1680, instant: true,
             effects: [Invuln(ticks: 60)]),
+        // 오래 당길수록 세지고, 놓을 때 나간다. 당기는 동안에도 천천히 걷는다
+        (id: "draw", name: "힘껏 당기기", button: Hold, mp: 12, gauge_gain: 16, cooldown: 420,
+            startup: 8, active: 4, recovery: 14, cancel_at: 13, move_permille: 450,
+            hold: Draw(most: 60, weak: 250),
+            effects: [Hit(reach: 480, y: 10, h: 40, permille: 7000, lines: 3)]),
+        // 세 개까지 모아 두었다가 잇달아 굴린다
+        (id: "acorn", name: "도토리 굴리기", button: Flick, mp: 5, gauge_gain: 3, cooldown: 270, charges: 3,
+            startup: 5, active: 3, recovery: 7, cancel_at: 9, move_permille: 1000,
+            effects: [Hit(reach: 300, y: 0, h: 24, permille: 1900, lines: 1)]),
+        // 꽂아 두면 바람을 탄 씨앗이 둘레에 흩날린다
+        (id: "pinwheel", name: "바람개비 꽂기", button: Plant, mp: 28, cooldown: 1380,
+            startup: 11, active: 1, recovery: 10, cancel_at: 13, move_permille: 0,
+            effects: [Place(ticks: 600, every: 30, w: 340, h: 130, permille: 640, lines: 1)]),
     ],
 )

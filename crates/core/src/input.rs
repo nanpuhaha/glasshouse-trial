@@ -21,10 +21,16 @@ pub enum Button {
     Potion,
     /// 상태이상을 푼다
     Cleanse,
+    /// 누르고 있는 동안 이어지는 스킬
+    Hold,
+    /// 모아 두었다 짧게 쓰는 스킬
+    Flick,
+    /// 바닥에 세워 두는 스킬
+    Plant,
 }
 
 impl Button {
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 19;
     pub const ALL: [Button; Button::COUNT] = [
         Button::Left,
         Button::Right,
@@ -42,6 +48,9 @@ impl Button {
         Button::Phase,
         Button::Potion,
         Button::Cleanse,
+        Button::Hold,
+        Button::Flick,
+        Button::Plant,
     ];
 
     /// 새 입력을 더하면 여기서 컴파일 오류가 난다.
@@ -63,6 +72,9 @@ impl Button {
             Button::Phase => "phase",
             Button::Potion => "potion",
             Button::Cleanse => "cleanse",
+            Button::Hold => "hold",
+            Button::Flick => "flick",
+            Button::Plant => "plant",
         }
     }
 

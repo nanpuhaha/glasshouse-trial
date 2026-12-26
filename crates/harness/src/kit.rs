@@ -35,6 +35,7 @@ pub struct Gear {
 pub struct Bonus {
     pub hp: i32,
     pub mp: i32,
+    pub attack_speed: i32,
     pub speed: i32,
     pub jump: i32,
     pub attack: i32,
@@ -141,6 +142,7 @@ impl Book {
             .levels
             .get(l.level as usize)
             .ok_or_else(|| format!("없는 난이도 번호 {}", l.level))?;
+        hasten(&mut c);
         harden(&mut c, v);
         c.validate()?;
         Ok(c)
@@ -181,6 +183,7 @@ impl Book {
 fn wear(s: &mut Spec, b: &Bonus) {
     s.hp += b.hp;
     s.mp += b.mp;
+    s.attack_speed = (s.attack_speed + b.attack_speed).min(400);
     s.speed += b.speed;
     s.jump += b.jump;
     s.attack += b.attack;
@@ -200,6 +203,20 @@ fn wear(s: &mut Spec, b: &Bonus) {
     }
     if b.ignore_defense != 0 {
         s.ignore_defense.push(b.ignore_defense);
+    }
+}
+
+/// 공격 속도만큼 스킬의 선딜과 후딜을 줄인다. 판정 시간과 누르는 시간은 그대로다.
+fn hasten(c: &mut Content) {
+    let by = |t: i32| t * 1000 / (1000 + c.spec.attack_speed);
+    for k in &mut c.job.skills {
+        if k.instant {
+            continue;
+        }
+        let after = k.cancel_at - k.startup;
+        k.startup = by(k.startup).max(2);
+        k.recovery = by(k.recovery).max(1);
+        k.cancel_at = k.startup + by(after).max(1);
     }
 }
 
@@ -275,7 +292,7 @@ mod tests {
         let mut l = Loadout::default();
         b.turn(&mut l, 0, -1);
         assert_eq!(l.job as usize, b.jobs.len() - 1);
-        for _ in 0..4 {
+        for _ in 0..b.kit.as_ref().unwrap().gear[0].options.len() {
             b.turn(&mut l, 1, 1);
         }
         assert_eq!(l.gear[0], 0);

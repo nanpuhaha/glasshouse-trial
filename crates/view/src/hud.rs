@@ -10,8 +10,8 @@ use crate::{
     sx, sy, to_px,
 };
 
-const INK: Color = Color::hex(0x10_18_1c);
-const PAPER: Color = Color::hex(0xe9_f3_ee);
+pub const INK: Color = Color::hex(0x10_18_1c);
+pub const PAPER: Color = Color::hex(0xe9_f3_ee);
 const FLAME: Color = Color::hex(0xff_c4_5e);
 const DIM: Color = Color::hex(0x9d_b5_af);
 
@@ -177,6 +177,18 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; Button::COUNT
     );
 
     timers(s, c, st);
+    if st.prep > 0 {
+        let left = (st.prep as u32).div_ceil(TICKS_PER_SEC);
+        s.text(WIDTH / 2.0, 150.0, 22.0, Align::Center, PAPER, "준비하세요");
+        s.text(
+            WIDTH / 2.0,
+            200.0,
+            54.0,
+            Align::Center,
+            FLAME,
+            left.to_string(),
+        );
+    }
 
     s.rect(0.0, FLOOR + 6.0, WIDTH, 110.0, Color::hex(0x14_22_27));
     s.rect(0.0, FLOOR + 6.0, WIDTH, 2.0, Color::hex(0x2f_5c_55));
@@ -234,7 +246,8 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; Button::COUNT
     let sealed = p.has(StatusKind::Seal);
     for (i, k) in c.job.skills.iter().enumerate() {
         let poor = p.mp < k.mp || p.gauge < k.gauge;
-        let cd = p.skill_cd[i];
+        // 하나라도 모아 두었으면 쓸 수 있다.
+        let cd = if p.stock[i] > 0 { 0 } else { p.skill_cd[i] };
         cell(
             s,
             i,
@@ -243,8 +256,15 @@ pub fn hud(s: &mut Scene, c: &Content, st: &State, keys: &[String; Button::COUNT
             &keys[k.button as usize],
             cd,
             k.cooldown,
-            poor || sealed,
+            poor || (sealed && k.button != Button::Attack),
         );
+        if k.charges > 1 {
+            let (x, y) = spot(i, 0);
+            for n in 0..k.charges {
+                let col = if n < p.stock[i] { FLAME } else { INK.a(0.9) };
+                s.circle(x + CELL - 7.0 - n as f32 * 9.0, y + 32.0, 3.2, col);
+            }
+        }
     }
     let m = &c.job.moves;
     let potion = c.rules.potion.cooldown;
@@ -386,11 +406,19 @@ fn chip(s: &mut Scene, x: f32, y: f32, name: &str, left: i32, max: i32, col: Col
     s.text(x + w - 7.0, y + 10.0, 14.0, Align::Right, PAPER, sec);
 }
 
+const CELL: f32 = 88.0;
+
+fn spot(i: usize, row: usize) -> (f32, f32) {
+    (
+        336.0 + i as f32 * (CELL + 5.0),
+        FLOOR + 14.0 + row as f32 * 48.0,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cell(s: &mut Scene, i: usize, row: usize, name: &str, key: &str, cd: i32, max: i32, off: bool) {
-    let (w, h) = (128.0, 42.0);
-    let x = 336.0 + i as f32 * (w + 5.0);
-    let y = FLOOR + 14.0 + row as f32 * (h + 6.0);
+    let (w, h) = (CELL, 42.0);
+    let (x, y) = spot(i, row);
     let on = Color::hex(0x35_61_58);
     let ready = cd == 0 && !off;
     s.rect(x, y, w, h, if ready { on } else { INK });
@@ -399,11 +427,11 @@ fn cell(s: &mut Scene, i: usize, row: usize, name: &str, key: &str, cd: i32, max
         s.rect(x, y, w * f, h, on.a(0.45));
     }
     let col = if ready { PAPER } else { DIM };
-    s.text(x + w / 2.0, y + 13.0, 14.0, Align::Center, col, name);
+    s.text(x + w / 2.0, y + 13.0, 12.5, Align::Center, col, name);
     let under = if cd > 0 {
         format!("{:.1}", cd as f32 / TICKS_PER_SEC as f32)
     } else {
         key.to_string()
     };
-    s.text(x + w / 2.0, y + 31.0, 13.0, Align::Center, DIM, under);
+    s.text(x + w / 2.0, y + 31.0, 12.0, Align::Center, DIM, under);
 }

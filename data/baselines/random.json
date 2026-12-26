@@ -1,6 +1,6 @@
 {
   "bot": "random",
-  "data_version": "527e33538967ad5f",
+  "data_version": "cee7fe47f6c8918a",
   "delay": 12,
   "evidence": [],
   "ok": true,
@@ -8,11 +8,11 @@
   "summary": {
     "broken": 0,
     "fights": 200,
-    "hits_per_fight_x100": 3097,
+    "hits_per_fight_x100": 3187,
     "median_win_ticks": null,
-    "timeouts": 59,
+    "timeouts": 11,
     "win_permille": 0,
     "wins": 0
   },
-  "ticks_per_sec": 805402
+  "ticks_per_sec": 688464
 }

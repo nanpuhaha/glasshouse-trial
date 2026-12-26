@@ -1,6 +1,8 @@
 // 시간은 틱(60틱 = 1초), 비율은 천분율
 (
     lives: 3,               // 데스카운트
+    prep: 240,              // 준비 시간
+    start_gauge: 1000,
     respawn: 90,
     respawn_invuln: 150,
     hurt_invuln: 60,

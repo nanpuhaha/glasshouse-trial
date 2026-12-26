@@ -8,6 +8,7 @@ pub mod keymap;
 pub mod kit;
 pub mod lab;
 pub mod planner;
+pub mod records;
 pub mod replay;
 pub mod run;
 pub mod scenario;

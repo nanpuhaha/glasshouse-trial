@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Button, Content, Input, Rect,
-    content::{Damage, Effect, Shape, Skill, StatusKind},
+    content::{Damage, Effect, Hold, Shape, Skill, StatusKind},
     geom::px,
     rng::Rng,
 };
@@ -17,6 +17,10 @@ pub struct State {
     pub player: Player,
     pub boss: BossState,
     pub hazards: Vec<Hazard>,
+    /// 세워 둔 것
+    pub placed: Option<Placed>,
+    /// 보스가 움직이기 전에 남은 준비 시간
+    pub prep: i32,
     pub outcome: Option<Outcome>,
 }
 
@@ -72,7 +76,9 @@ pub struct Player {
     pub mash: i32,
     pub cast: Option<Cast>,
     pub cd: Cooldowns,
+    /// 스킬마다 하나가 다시 차기까지 남은 틱과 지금 모아 둔 개수
     pub skill_cd: Vec<i32>,
+    pub stock: Vec<i32>,
     pub buffers: [i32; Button::COUNT],
     pub prev: Input,
     pub hits_taken: u32,
@@ -97,6 +103,17 @@ pub struct Cast {
     /// 시작한 뒤 지난 틱
     pub t: i32,
     pub hit: bool,
+    /// 누르고 있은 틱
+    pub held: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placed {
+    pub skill: u8,
+    /// 발치의 가운데
+    pub x: i32,
+    pub y: i32,
+    pub left: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -174,7 +191,18 @@ impl Player {
     }
     /// 이동기나 다른 스킬로 지금 동작을 끊을 수 있는가
     pub fn can_cancel(&self, c: &Content) -> bool {
-        self.casting(c).is_none_or(|(s, t)| t >= s.cancel_at)
+        self.casting(c).is_none_or(|(s, t)| t >= s.cancel_at) || self.holding(c).is_some()
+    }
+    /// 누르고 있는 스킬과 누른 틱
+    pub fn holding<'a>(&self, c: &'a Content) -> Option<(&'a Skill, i32)> {
+        let k = self.cast?;
+        let s = &c.job.skills[k.skill as usize];
+        (s.hold.is_some() && k.t == s.startup && k.held > 0).then_some((s, k.held))
+    }
+    /// 모아 둔 것과 자원이 있어 지금 쓸 수 있는 스킬인가
+    pub fn ready(&self, c: &Content, i: usize) -> bool {
+        let k = &c.job.skills[i];
+        self.stock[i] > 0 && self.mp >= k.mp && self.gauge >= k.gauge
     }
 }
 
@@ -206,6 +234,8 @@ impl State {
                 bind_dealt: 0,
             },
             hazards: Vec::new(),
+            placed: None,
+            prep: c.rules.prep,
             outcome: None,
         }
     }
@@ -220,7 +250,7 @@ impl State {
 
     /// 닿으면 아픈 보스의 몸. 과열되거나 묶인 동안에는 없다.
     pub fn touch_rect(&self, c: &Content) -> Option<Rect> {
-        if self.boss.bound > 0 || self.overheated() {
+        if self.boss.bound > 0 || self.overheated() || self.prep > 0 {
             return None;
         }
         Some(Self::body(c, self.boss.x))
@@ -231,10 +261,27 @@ impl State {
         Rect::new(x + px(i), 0, px(b.w - i * 2), px(b.h - i))
     }
 
+    /// 세워 둔 것이 닿는 자리
+    pub fn placed_rect(&self, c: &Content) -> Option<Rect> {
+        let k = self.placed?;
+        c.job.skills[k.skill as usize]
+            .effects
+            .iter()
+            .find_map(|e| match e {
+                Effect::Place { w, h, .. } => {
+                    Some(Rect::new(k.x - px(*w) / 2, k.y, px(*w), px(*h)))
+                }
+                _ => None,
+            })
+    }
+
     /// 지금 휘두르는 공격의 판정. 판정이 나오는 틱에만 있다.
     pub fn swing_rect(&self, c: &Content) -> Option<Rect> {
         let (s, t) = self.player.casting(c)?;
         if t < s.startup || t >= s.startup + s.active {
+            return None;
+        }
+        if matches!(s.hold, Some(Hold::Draw { .. })) && t == s.startup {
             return None;
         }
         s.effects.iter().find_map(|e| match e {
@@ -283,7 +330,7 @@ impl Player {
             dash_dir: 1,
             hp: c.spec.hp,
             mp: c.spec.mp,
-            gauge: 0,
+            gauge: (c.job.gauge_max as i64 * c.rules.start_gauge as i64 / 1000) as i32,
             lives: c.rules.lives,
             down: 0,
             invuln: 0,
@@ -298,6 +345,7 @@ impl Player {
             cast: None,
             cd: Cooldowns::default(),
             skill_cd: vec![0; c.job.skills.len()],
+            stock: c.job.skills.iter().map(|k| k.charges).collect(),
             buffers: [0; Button::COUNT],
             prev: Input::NONE,
             hits_taken: 0,

@@ -21,6 +21,8 @@ pub struct Bank {
     glass: Handle<AudioSource>,
     cues: Vec<Handle<AudioSource>>,
     steam: Handle<AudioSource>,
+    blow: Handle<AudioSource>,
+    plant: Handle<AudioSource>,
     win: Handle<AudioSource>,
     lose: Handle<AudioSource>,
 }
@@ -123,6 +125,14 @@ pub fn load(mut commands: Commands, mut a: ResMut<Assets<AudioSource>>) {
         .into_iter()
         .map(|n| a.add(wav(0.36, notes(n, 0.14))))
         .collect(),
+        // 풀무나 고무줄을 당기는 소리, 바닥에 세우는 소리
+        blow: a.add(wav(0.5, |t| {
+            noise(t) * (t * 9.0).min(1.0) * (-t * 5.0).exp() * 0.2
+                + glide(140.0, 260.0, 0.5, t) * (-t * 6.0).exp() * 0.1
+        })),
+        plant: a.add(wav(0.3, |t| {
+            (glide(210.0, 90.0, 0.3, t) * 0.32 + sine(660.0, t) * 0.1) * (-t * 12.0).exp()
+        })),
         steam: a.add(wav(0.9, |t| {
             noise(t) * (t * 6.0).min(1.0) * (-t * 3.0).exp() * 0.26
         })),
@@ -139,17 +149,20 @@ impl Bank {
             Event::Skill { skill } => {
                 let k = &c.job.skills[*skill as usize];
                 match k.effects.first()? {
-                    Effect::Hit { .. } if k.repeat => &self.swing,
+                    Effect::Hit { .. } if k.repeat || k.charges > 1 => &self.swing,
+                    Effect::Hit { .. } if k.hold.is_some() => &self.blow,
                     Effect::Hit { .. } if k.gauge > 0 => &self.flare,
                     Effect::Hit { .. } => &self.strong,
                     Effect::Shield { .. } | Effect::Invuln { .. } => &self.glass,
                     Effect::Buff { .. } => &self.chime,
                     Effect::Bind { .. } => &self.swing,
+                    Effect::Place { .. } => &self.plant,
                 }
             }
             Event::Potion | Event::Respawn => &self.chime,
             Event::ShieldBlock { .. } => &self.glass,
-            Event::PlayerHit { .. } => &self.ouch,
+            Event::PlayerHit { .. } | Event::Touch { .. } => &self.ouch,
+            Event::Cleanse => &self.glass,
             Event::Status { .. } | Event::Bind { .. } => &self.snare,
             Event::Down { .. } => &self.fall,
             Event::BossHit { .. } => &self.clank,

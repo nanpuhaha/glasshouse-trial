@@ -21,7 +21,7 @@ pub const HOLD: usize = 4;
 pub type Action = [i64; 6];
 /// 행동 묶음: 좌우(왼쪽, 멈춤, 오른쪽), 위아래(아래, 없음, 위), 점프, 대시, 텔레포트, 손(없음과 SKILLS 가운데 하나)
 pub const ACTIONS: Action = [3, 3, 2, 2, 2, 1 + SKILLS.len() as i64];
-const SKILLS: [Button; 9] = [
+const SKILLS: [Button; 12] = [
     Button::Attack,
     Button::Strong,
     Button::Shield,
@@ -31,13 +31,22 @@ const SKILLS: [Button; 9] = [
     Button::Phase,
     Button::Potion,
     Button::Cleanse,
+    Button::Hold,
+    Button::Flick,
+    Button::Plant,
 ];
+/// 누르고 있어야 이어지는 버튼
+const fn kept(b: Button) -> bool {
+    matches!(b, Button::Attack | Button::Hold)
+}
 pub const STAY: Action = [1, 1, 0, 0, 0, 0];
 const SLOTS: usize = 10;
 const SLOT: usize = 12;
 const PAST: usize = 3;
-const OWN: usize = 30 + 7 + 8 * 2 + StatusKind::COUNT;
+const OWN: usize = 34 + 7 + KEEP * 3 + StatusKind::COUNT;
 const FOE: usize = 11;
+/// 스킬 칸 수
+const KEEP: usize = 10;
 pub const OBS: usize = OWN + FOE + SLOTS * SLOT + PAST * Button::COUNT;
 
 #[derive(Clone, Copy, Debug)]
@@ -83,7 +92,7 @@ pub fn buttons(a: &Action, n: usize) -> Input {
     on(a[3] == 1 && tap, Button::Dash);
     on(a[4] == 1 && tap, Button::Teleport);
     for (k, b) in SKILLS.into_iter().enumerate() {
-        on(a[5] == k as i64 + 1 && (tap || b == Button::Attack), b);
+        on(a[5] == k as i64 + 1 && (tap || kept(b)), b);
     }
     i
 }
@@ -104,7 +113,7 @@ pub fn nearest(prev: Input, window: &[Input]) -> Action {
     let way = |minus: Button, plus: Button| 1 + held(plus) as i64 - held(minus) as i64;
     let skill = SKILLS
         .into_iter()
-        .rposition(|b| fresh.has(b) || (b == Button::Attack && held(b)))
+        .rposition(|b| fresh.has(b) || (kept(b) && held(b)))
         .map_or(0, |k| k as i64 + 1);
     [
         way(Button::Left, Button::Right),
@@ -201,7 +210,7 @@ impl Env {
         let mx = p.x;
         let (skill, t) = p.casting(c).map_or((-1.0, 0.0), |(s, t)| {
             (
-                part(p.cast.map_or(0, |k| k.skill as i32), 7),
+                part(p.cast.map_or(0, |k| k.skill as i32), KEEP as i32),
                 part(t, s.total()),
             )
         });
@@ -237,6 +246,13 @@ impl Env {
             t,
             b(p.can_cancel(c)),
             1.0 - self.state.tick as f32 / c.stage.time_limit as f32,
+            part(now.prep, c.rules.prep),
+            p.holding(c)
+                .map_or(0.0, |(k, t)| part(t, k.hold.map_or(1, |h| h.most()))),
+            now.placed.map_or(0.0, |k| k.left as f32 / 600.0),
+            now.placed.map_or(0.0, |k| {
+                ((k.x - mx) as f32 / px(300) as f32).clamp(-4.0, 4.0)
+            }),
         ]);
         for t in [
             p.cd.down_jump,
@@ -249,13 +265,12 @@ impl Env {
         ] {
             out.push((t as f32 / 120.0).min(4.0));
         }
-        for n in 0..8 {
+        for n in 0..KEEP {
             let k = j.skills.get(n);
             let cd = p.skill_cd.get(n).copied().unwrap_or(0);
             out.push((cd as f32 / 300.0).min(4.0));
-            out.push(b(
-                k.is_some_and(|k| cd == 0 && p.mp >= k.mp && p.gauge >= k.gauge)
-            ));
+            out.push(b(k.is_some() && p.ready(c, n)));
+            out.push(k.map_or(0.0, |k| part(p.stock[n], k.charges)));
         }
         out.extend(p.status.map(|t| t as f32 / 120.0));
         let rel = |x: i32| ((x - mx) as f32 / px(300) as f32).clamp(-4.0, 4.0);
@@ -365,6 +380,7 @@ impl Batch {
             s.player.x = px(r.range(c.job.w, c.stage.width - c.job.w));
             s.player.y = px([0, 90, 160, 300][r.below(4) as usize]);
             physics::place(c, &mut s.player);
+            s.prep = 0;
             s.player.hp = r.range(c.spec.hp / 3, c.spec.hp);
             s.player.gauge = r.range(0, c.job.gauge_max);
             let near = s.player.x / px(1) + r.range(-700, 700);

@@ -170,6 +170,7 @@ pub fn paint(
         setting: g.setting,
         setup: g.setup,
         review: g.review,
+        records: g.records.as_ref(),
         lab: g.lab.open.then_some(&g.lab),
         note: &g.note,
     };

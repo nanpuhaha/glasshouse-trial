@@ -12,7 +12,7 @@
     corner: 340,
     arena: 1200,
     margin: 60,
-    opening: 90,
+    opening: 60,
     touch: (inset: 15, damage: Percent(120), push: (x: 260, y: 170), every: 60, grace: 40),
     overheat: (every: 4, ticks: 240, damage: 1600),
     phases: [

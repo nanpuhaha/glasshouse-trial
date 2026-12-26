@@ -3,7 +3,7 @@
     name: "연습실",
     width: 1200,
     ceiling: 600,
-    time_limit: 10800, // 180초
+    time_limit: 11040, // 준비 4초 + 180초
     player_start: 330,
     boss_start: 700,
     lines: [

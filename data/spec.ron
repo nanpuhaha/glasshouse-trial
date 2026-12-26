@@ -4,6 +4,7 @@
     hp: 1000,
     mp: 300,
     mp_regen: 6,            // 6틱마다 1
+    attack_speed: 0,        // 400까지
     speed: 1000,
     jump: 1000,
     attack: 100,

@@ -6,6 +6,7 @@
             (name: "벼린 무기", note: "공격력", add: (attack: 14)),
             (name: "눈금 새긴 무기", note: "치명타", add: (crit_rate: 180, crit_damage: 100)),
             (name: "송곳 무기", note: "방어 무시", add: (ignore_defense: 350, attack: 4)),
+            (name: "가벼운 무기", note: "공격 속도", add: (attack_speed: 160, attack: -4)),
         ]),
         (slot: "외투", options: [
             (name: "작업복", note: "기본"),

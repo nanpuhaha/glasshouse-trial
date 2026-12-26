@@ -1,6 +1,6 @@
 //! 게임 위에 겹치는 안내, 입력 표시, 결과.
 use gt_core::{Button, Input, Outcome, TICKS_PER_SEC};
-use gt_harness::{Keymap, Loadout, Session, Tally, keymap};
+use gt_harness::{Keymap, Loadout, Session, Tally, keymap, records::Entry};
 use gt_view::{Align, Color, Scene};
 
 use crate::{LAB_FIGHTS, Lab};
@@ -20,6 +20,7 @@ pub struct Look<'a> {
     /// 도전 설정 화면: (고른 줄, 고르는 중인 값)
     pub setup: Option<(usize, Loadout)>,
     pub review: bool,
+    pub records: Option<&'a (usize, Vec<Entry>)>,
     pub lab: Option<&'a Lab>,
     pub note: &'a str,
 }
@@ -46,8 +47,12 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
         s.text(640.0, 566.0, 16.0, Align::Center, DIM, "Esc 닫기");
         return;
     }
+    if let Some((row, list)) = l.records {
+        records(s, *row, list);
+        return;
+    }
     if l.help {
-        help(s, l.keys);
+        help(s, g, l.keys);
         return;
     }
     pressed(s, 106.0, "나", g.last_input, FLAME);
@@ -141,7 +146,7 @@ pub fn draw(s: &mut Scene, g: &Session, l: &Look) {
                 "P: 이어 하기    마침표: 한 틱씩",
                 "1: 여기를 구간 시작으로",
                 "F1: 조작 방법    F2: 도전 설정",
-                "F3: 전략 실험실    F4: 전투 분석",
+                "F3: 전략 실험실    F4: 전투 분석    F5: 내 기록",
             ],
         );
     }
@@ -158,26 +163,30 @@ fn pressed(s: &mut Scene, y: f32, who: &str, i: Input, lit: Color) {
         ("→", 24.0),
         ("↑", 24.0),
         ("↓", 24.0),
-        ("점프", 38.0),
-        ("대시", 38.0),
-        ("텔포", 38.0),
-        ("평타", 38.0),
+        ("점프", 32.0),
+        ("대시", 32.0),
+        ("텔포", 32.0),
+        ("평타", 32.0),
         ("강", 24.0),
-        ("등갓", 38.0),
-        ("준비", 38.0),
-        ("극딜", 38.0),
-        ("바인드", 50.0),
-        ("무적", 38.0),
-        ("물약", 38.0),
+        ("등갓", 32.0),
+        ("준비", 32.0),
+        ("극딜", 32.0),
+        ("바인드", 42.0),
+        ("무적", 32.0),
+        ("물약", 32.0),
+        ("이슬", 32.0),
+        ("누름", 32.0),
+        ("모음", 32.0),
+        ("세움", 32.0),
     ];
-    let mut x = 640.0;
+    let mut x = 650.0;
     s.text(x - 8.0, y, 14.0, Align::Right, lit, who);
     for (b, (name, w)) in Button::ALL.into_iter().zip(NAMES) {
         let on = i.has(b);
         s.rect(x, y - 10.0, w, 20.0, if on { lit } else { INK.a(0.75) });
         let c = if on { INK } else { DIM.a(0.6) };
-        s.text(x + w / 2.0, y, 13.0, Align::Center, c, name);
-        x += w + 3.0;
+        s.text(x + w / 2.0, y, 12.0, Align::Center, c, name);
+        x += w + 2.0;
     }
 }
 
@@ -189,13 +198,13 @@ fn setting(s: &mut Scene, m: &Keymap, row: usize, waiting: bool, note: &str) {
     s.rect(x, y, w, h, INK.a(0.95));
     s.rect(x, y, w, 4.0, FLAME);
     s.text(640.0, y + 28.0, 24.0, Align::Center, PAPER, "키 설정");
-    let line = |i: usize| y + 66.0 + i as f32 * 27.5;
-    s.rect(x + 24.0, line(row) - 13.0, w - 48.0, 26.0, FLAME.a(0.22));
+    let line = |i: usize| y + 66.0 + i as f32 * 22.6;
+    s.rect(x + 24.0, line(row) - 11.0, w - 48.0, 22.0, FLAME.a(0.22));
     for (i, (b, _)) in m.rows().enumerate() {
         s.text(
             x + 44.0,
             line(i),
-            19.0,
+            17.0,
             Align::Left,
             PAPER,
             keymap::title(b),
@@ -205,12 +214,12 @@ fn setting(s: &mut Scene, m: &Keymap, row: usize, waiting: bool, note: &str) {
         } else {
             (m.label(b), FLAME)
         };
-        s.text(x + w - 44.0, line(i), 19.0, Align::Right, c, t);
+        s.text(x + w - 44.0, line(i), 17.0, Align::Right, c, t);
     }
     s.text(
         640.0,
         line(ROWS - 1),
-        19.0,
+        17.0,
         Align::Center,
         PAPER,
         "기본값으로 되돌리기",
@@ -319,6 +328,38 @@ fn setup(s: &mut Scene, g: &Session, row: usize, l: &Loadout, note: &str) {
         note
     };
     s.text(640.0, y + h - 24.0, 16.0, Align::Center, DIM, tip);
+}
+
+fn records(s: &mut Scene, row: usize, list: &[Entry]) {
+    let (x, y, w, h) = (190.0, 60.0, 900.0, 520.0);
+    s.rect(x, y, w, h, INK.a(0.95));
+    s.rect(x, y, w, 4.0, FLAME);
+    s.text(640.0, y + 34.0, 26.0, Align::Center, PAPER, "내 기록");
+    let line = |i: usize| y + 84.0 + i as f32 * 35.0;
+    if list.is_empty() {
+        s.text(
+            640.0,
+            line(3),
+            18.0,
+            Align::Center,
+            DIM,
+            "아직 저장된 기록이 없어요. 3초 넘게 싸우면 저절로 저장돼요",
+        );
+    } else {
+        s.rect(x + 20.0, line(row) - 16.0, w - 40.0, 32.0, FLAME.a(0.20));
+    }
+    for (i, e) in list.iter().enumerate() {
+        let col = if e.replay.is_ok() { PAPER } else { DIM };
+        s.text(x + 36.0, line(i), 16.0, Align::Left, DIM, &e.when);
+        s.text(x + 150.0, line(i), 17.0, Align::Left, col, &e.title);
+        s.text(x + w - 36.0, line(i), 17.0, Align::Right, col, &e.result);
+    }
+    let why = list.get(row).and_then(|e| e.replay.as_ref().err());
+    let (tip, col) = match why {
+        Some(e) => (e.as_str(), FLAME),
+        None => ("↑ ↓ 고르기    Enter 다시보기    Esc 닫기", DIM),
+    };
+    s.text(640.0, y + h - 32.0, 15.0, Align::Center, col, tip);
 }
 
 fn lab_panel(s: &mut Scene, g: &Session, lab: &Lab, note: &str) {
@@ -500,14 +541,24 @@ fn panel(s: &mut Scene, title: &str, lines: &[&str]) {
     }
 }
 
-fn help(s: &mut Scene, m: &Keymap) {
+fn k_of(m: &Keymap, b: Button) -> String {
+    m.label(b).to_string()
+}
+
+fn help(s: &mut Scene, g: &Session, m: &Keymap) {
     let (x, y, w, h) = (180.0, 30.0, 920.0, 572.0);
     s.rect(x, y, w, h, INK.a(0.93));
     s.rect(x, y, w, 4.0, FLAME);
     s.text(640.0, y + 38.0, 30.0, Align::Center, PAPER, "온실지기 훈련");
-    let k = |b| m.label(b).to_string();
+    let k = |b| k_of(m, b);
     let jump = k(Button::Jump);
-    let left = [
+    // 스킬 이름은 지금 고른 직업의 것으로 적는다.
+    let skill = |b: Button, what: &str| {
+        let k = g.content.job.skills.iter().find(|k| k.button == b);
+        let name = k.map_or("없음", |k| k.name.as_str());
+        (k_of(m, b), format!("{name}: {what}"))
+    };
+    let plain = [
         (format!("{} {}", k(Button::Left), k(Button::Right)), "이동"),
         (jump.clone(), "점프, 공중에서 한 번 더: 더블 점프"),
         (format!("{} + {jump}", k(Button::Up)), "공중에서: 윗점프"),
@@ -518,19 +569,28 @@ fn help(s: &mut Scene, m: &Keymap) {
         ),
         (k(Button::Teleport), "텔레포트 (위아래로도)"),
         (k(Button::Dash), "대시"),
-        (k(Button::Attack), "기본 공격 (불씨를 모은다)"),
-        (k(Button::Strong), "불꽃 내려치기"),
-        (k(Button::Shield), "등갓: 한 번 막는다"),
-        (k(Button::Buff), "심지 돋우기: 극딜 준비"),
-        (k(Button::Burst), "큰불: 불씨 100을 쓴다"),
-        (k(Button::Bind), "그림자 못: 보스를 묶는다"),
-        (k(Button::Phase), "깜박임: 잠깐 무적"),
         (k(Button::Potion), "물약"),
+        (k(Button::Cleanse), "이슬병: 상태이상을 푼다"),
     ];
+    let mut left: Vec<(String, String)> =
+        plain.into_iter().map(|(a, b)| (a, b.to_string())).collect();
+    left.extend([
+        skill(Button::Attack, "기본 공격"),
+        skill(Button::Strong, "센 공격"),
+        skill(Button::Hold, "누르고 있기"),
+        skill(Button::Flick, "모아 두고 던지기"),
+        skill(Button::Plant, "세워 두기"),
+        skill(Button::Shield, "한 번 막는다"),
+        skill(Button::Buff, "극딜 준비"),
+        skill(Button::Burst, "게이지를 쓰는 큰 기술"),
+        skill(Button::Bind, "보스를 묶는다"),
+        skill(Button::Phase, "잠깐 무적"),
+    ]);
     let right = [
         ("F2", "도전 설정: 직업, 장비, 난이도"),
         ("F3", "전략 실험실: 어떤 전략이 좋은지"),
         ("F4", "전투 분석: 무엇에 맞고 무엇으로 때렸는지"),
+        ("F5", "내 기록 다시보기"),
         ("K", "키 설정"),
         ("R / N", "같은 판 / 새로운 판"),
         ("P", "멈춤"),
@@ -541,16 +601,16 @@ fn help(s: &mut Scene, m: &Keymap) {
         ("보다가 T", "시범을 그림자로 두고 함께 하기"),
         ("H / M", "판정 보기 / 소리 끄기"),
     ]
-    .map(|(a, b)| (a.to_string(), b));
-    let mut column = |x: f32, gap: f32, list: &[(String, &str)]| {
+    .map(|(a, b)| (a.to_string(), b.to_string()));
+    let mut column = |x: f32, gap: f32, list: &[(String, String)]| {
         for (i, (k, d)) in list.iter().enumerate() {
             let yy = y + 78.0 + i as f32 * gap;
             s.text(x, yy, 17.0, Align::Left, FLAME, k);
-            s.text(x + 118.0, yy, 16.0, Align::Left, PAPER, *d);
+            s.text(x + 118.0, yy, 16.0, Align::Left, PAPER, d);
         }
     };
-    column(x + 40.0, 27.0, &left);
-    column(x + 490.0, 29.0, &right);
+    column(x + 40.0, 21.6, &left);
+    column(x + 490.0, 28.0, &right);
     s.text(
         640.0,
         y + 494.0,

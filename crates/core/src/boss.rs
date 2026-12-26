@@ -10,6 +10,10 @@ use crate::{
 
 pub fn act(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
     let b = &c.boss;
+    if s.prep > 0 {
+        s.prep -= 1;
+        return;
+    }
     let phase = s.phase_by_hp(c) as u8;
     if phase > s.boss.phase {
         s.boss.phase = phase;
@@ -41,7 +45,9 @@ pub fn act(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
             let to = s.boss.x + d.clamp(-v, v);
             // 제 발로 걸어와 몸으로 밀치지는 않는다. 등불잡이 앞에서 멈춘다.
             let me = s.player_rect(c).grow(px(6));
-            if !State::body(c, to).overlaps(&me) || State::body(c, s.boss.x).overlaps(&me) {
+            let gap = |x: i32| (x + px(b.w) / 2 - s.player.x).abs();
+            // 이미 맞닿아 있으면 멀어지는 걸음만 뗀다.
+            if !State::body(c, to).overlaps(&me) || gap(to) > gap(s.boss.x) {
                 s.boss.x = to;
             }
             s.boss.mode = BossMode::Idle { left: left - 1 };

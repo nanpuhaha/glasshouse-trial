@@ -2,7 +2,7 @@ use gt_core::{
     Content, Rect, State,
     content::StatusKind,
     geom::px,
-    state::{BossMode, Hazard, Player},
+    state::{BossMode, Hazard, Placed, Player},
     view,
 };
 use serde::Serialize;
@@ -23,6 +23,9 @@ pub struct Sight {
     pub bound: i32,
     /// 보스 체력 아래에 남은 시간으로 보인다
     pub resist: i32,
+    /// 보스가 깨어나기까지 남은 준비 시간
+    pub prep: i32,
+    pub placed: Option<Placed>,
     pub hazards: Vec<Hazard>,
 }
 
@@ -75,6 +78,8 @@ impl Sight {
             },
             bound: if boss_seen { s.boss.bound } else { 0 },
             resist: s.boss.bind_resist,
+            prep: s.prep,
+            placed: s.placed,
             hazards: s
                 .hazards
                 .iter()
@@ -103,6 +108,8 @@ impl Sight {
         // 묶인 동안에는 몸에 닿아도 아프지 않다.
         s.boss.bound = (self.bound - lag).max(0);
         s.boss.bind_resist = self.resist;
+        s.prep = (self.prep - lag).max(0);
+        s.placed = self.placed;
         s.boss.mode = match self.look {
             Look::Overheat { left } if left > lag => BossMode::Overheat { left: left - lag },
             _ => BossMode::Idle { left: 1_000_000 },

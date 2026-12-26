@@ -46,6 +46,24 @@ pub fn check(c: &Content, s: &State) -> Result<(), String> {
             format!("{} 쿨타임 {cd}", k.id)
         })?;
     }
+    for (i, k) in j.skills.iter().enumerate() {
+        let full = p.stock[i] == k.charges;
+        ck(
+            (0..=k.charges).contains(&p.stock[i]) && full == (p.skill_cd[i] == 0),
+            &|| {
+                format!(
+                    "{} 모아 둔 개수 {} 쿨타임 {}",
+                    k.id, p.stock[i], p.skill_cd[i]
+                )
+            },
+        )?;
+    }
+    if let Some(k) = p.cast {
+        let most = j.skills[k.skill as usize].hold.map_or(0, |h| h.most());
+        ck((0..=most).contains(&k.held), &|| {
+            format!("너무 오래 누름 {}", k.held)
+        })?;
+    }
     ck(p.facing.abs() == 1, &|| format!("facing={}", p.facing))?;
     ck(s.hazards.len() <= 128, &|| {
         format!("공격이 {}개로 쌓임", s.hazards.len())

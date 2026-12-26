@@ -1,11 +1,11 @@
 //! 등불잡이의 동작: 이동기, 스킬, 자원, 상태이상.
 use crate::{
     Button, Content, Event, Input, State,
-    content::{Effect, StatusKind},
+    content::{Effect, Hold, StatusKind},
     damage,
-    geom::vel,
+    geom::{px, vel},
     physics,
-    state::{BossState, Cast, Player},
+    state::{BossState, Cast, Placed, Player},
 };
 
 fn down(t: &mut i32) {
@@ -35,10 +35,20 @@ fn timers(c: &Content, tick: u32, p: &mut Player) {
     ]
     .into_iter()
     .chain(&mut p.status)
-    .chain(&mut p.skill_cd)
     .chain(&mut p.buffers)
     {
         down(t);
+    }
+    for (i, k) in c.job.skills.iter().enumerate() {
+        if p.skill_cd[i] > 0 {
+            p.skill_cd[i] -= 1;
+            if p.skill_cd[i] == 0 {
+                p.stock[i] += 1;
+                if p.stock[i] < k.charges {
+                    p.skill_cd[i] = c.spec.cooldown(k.cooldown);
+                }
+            }
+        }
     }
     if p.buff == 0 {
         p.buff_damage = 0;
@@ -87,13 +97,15 @@ pub fn act(c: &Content, s: &mut State, raw: Input, ev: &mut Vec<Event>) {
         if p.down == 0 {
             let lives = p.lives;
             let (hits, potion, cleanse) = (p.hits_taken, p.cd.potion, p.cd.cleanse);
-            let cds = p.skill_cd.clone();
+            let (cds, stock) = (p.skill_cd.clone(), p.stock.clone());
             *p = Player::spawn(c);
             p.lives = lives;
             p.hits_taken = hits;
             p.cd.potion = potion;
             p.cd.cleanse = cleanse;
             p.skill_cd = cds;
+            p.stock = stock;
+            p.gauge = 0;
             p.invuln = c.rules.respawn_invuln;
             ev.push(Event::Respawn);
         }
@@ -117,12 +129,7 @@ pub fn act(c: &Content, s: &mut State, raw: Input, ev: &mut Vec<Event>) {
         }
     }
 
-    if let Some(k) = &mut p.cast {
-        k.t += 1;
-        if k.t >= c.job.skills[k.skill as usize].total() {
-            p.cast = None;
-        }
-    }
+    carry_on(c, p, input);
 
     if !p.has(StatusKind::Stone) {
         cleanse(c, p, ev);
@@ -134,6 +141,39 @@ pub fn act(c: &Content, s: &mut State, raw: Input, ev: &mut Vec<Event>) {
     }
     trigger(c, s, ev);
     physics::advance(c, &mut s.player, input);
+}
+
+/// 하던 스킬을 한 틱 이어 간다. 누르고 있는 스킬은 선딜이 끝난 자리에 머문다.
+fn carry_on(c: &Content, p: &mut Player, input: Input) {
+    let Some(k) = &mut p.cast else { return };
+    let s = &c.job.skills[k.skill as usize];
+    if let Some(h) = s.hold
+        && k.t == s.startup
+        && k.held < h.most()
+        && input.has(s.button)
+    {
+        match h {
+            Hold::Draw { .. } => {
+                k.held += 1;
+                return;
+            }
+            Hold::Stream { every, mp, .. } => {
+                let beat = (k.held + 1) % every == 0;
+                if !beat || p.mp >= mp {
+                    k.held += 1;
+                    if beat {
+                        p.mp -= mp;
+                        k.hit = false;
+                    }
+                    return;
+                }
+            }
+        }
+    }
+    k.t += 1;
+    if k.t >= s.total() {
+        p.cast = None;
+    }
 }
 
 fn wants(p: &Player, b: Button) -> bool {
@@ -274,8 +314,8 @@ fn skills(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
         if p.has(StatusKind::Seal) && k.button != Button::Attack {
             continue;
         }
-        let asked = wants(p, k.button) || (k.repeat && input.has(k.button));
-        if !asked || p.skill_cd[i] > 0 || p.mp < k.mp || p.gauge < k.gauge {
+        let asked = wants(p, k.button) || ((k.repeat || k.hold.is_some()) && input.has(k.button));
+        if !asked || !p.ready(c, i) {
             continue;
         }
         if !k.instant && (!idle || !p.can_cancel(c)) {
@@ -284,7 +324,12 @@ fn skills(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
         p.buffers[k.button as usize] = 0;
         p.mp -= k.mp;
         p.gauge -= k.gauge;
-        p.skill_cd[i] = c.spec.cooldown(k.cooldown);
+        if k.cooldown > 0 {
+            p.stock[i] -= 1;
+            if p.skill_cd[i] == 0 {
+                p.skill_cd[i] = c.spec.cooldown(k.cooldown);
+            }
+        }
         ev.push(Event::Skill { skill: i as u8 });
         if k.instant {
             for e in &k.effects {
@@ -298,6 +343,7 @@ fn skills(c: &Content, p: &mut Player, input: Input, ev: &mut Vec<Event>) {
                 skill: i as u8,
                 t: 0,
                 hit: false,
+                held: 0,
             });
         }
     }
@@ -312,7 +358,7 @@ fn apply(c: &Content, p: &mut Player, e: &Effect) {
             p.buff = (*ticks as i64 * (1000 + c.spec.buff_time) as i64 / 1000) as i32;
             p.buff_damage = *damage;
         }
-        Effect::Hit { .. } | Effect::Bind { .. } => {}
+        Effect::Hit { .. } | Effect::Bind { .. } | Effect::Place { .. } => {}
     }
 }
 
@@ -323,21 +369,33 @@ fn trigger(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
     if k.t == skill.startup {
         for e in &skill.effects {
             apply(c, &mut s.player, e);
-            if let Effect::Bind {
-                ticks,
-                resist,
-                stretch,
-            } = e
-            {
-                let ok = s.boss.bind_resist == 0;
-                if ok {
-                    s.boss.bound = *ticks;
-                    s.boss.bind_resist = *resist;
-                    s.boss.bind_room = (*ticks as i64 * *stretch as i64 / 1000) as i32;
-                    s.boss.bind_added = 0;
-                    s.boss.bind_dealt = 0;
+            match e {
+                Effect::Bind {
+                    ticks,
+                    resist,
+                    stretch,
+                } => {
+                    let ok = s.boss.bind_resist == 0 && s.prep == 0;
+                    if ok {
+                        s.boss.bound = *ticks;
+                        s.boss.bind_resist = *resist;
+                        s.boss.bind_room = (*ticks as i64 * *stretch as i64 / 1000) as i32;
+                        s.boss.bind_added = 0;
+                        s.boss.bind_dealt = 0;
+                    }
+                    ev.push(Event::Bind { ok });
                 }
-                ev.push(Event::Bind { ok });
+                Effect::Place { ticks, .. } => {
+                    let p = &s.player;
+                    let edge = px(c.job.w) / 2;
+                    s.placed = Some(Placed {
+                        skill: k.skill,
+                        x: (p.x + p.facing * px(36)).clamp(edge, px(c.stage.width) - edge),
+                        y: p.y,
+                        left: *ticks,
+                    });
+                }
+                _ => {}
             }
         }
     }
@@ -345,42 +403,77 @@ fn trigger(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
     if k.hit || !area.overlaps(&s.boss_rect(c)) {
         return;
     }
-    let hot = s.overheated();
+    // 오래 당긴 만큼 세진다.
+    let power = match skill.hold {
+        Some(Hold::Draw { most, weak }) => weak + (1000 - weak) * k.held / most,
+        _ => 1000,
+    };
     for e in &skill.effects {
-        let Effect::Hit {
+        if let Effect::Hit {
             permille, lines, ..
         } = e
-        else {
-            continue;
-        };
-        let (mut sum, mut crits) = (0i64, 0u8);
-        for _ in 0..*lines {
-            let (mut d, crit) = damage::roll(
-                &c.spec,
-                *permille,
-                s.player.buff_damage,
-                c.boss.defense,
-                &mut s.dice,
-            );
-            if hot {
-                d = d * c.boss.overheat.damage as i64 / 1000;
-            }
-            sum += d;
-            crits += crit as u8;
+        {
+            let permille = (*permille as i64 * power as i64 / 1000) as i32;
+            strike(c, s, k.skill, permille.max(1), *lines, ev);
         }
-        let damage = sum.min(s.boss.hp as i64) as i32;
-        s.boss.hp -= damage;
-        stretch(c, &mut s.boss, damage);
-        ev.push(Event::BossHit {
-            skill: k.skill,
-            damage: sum.min(i32::MAX as i64) as i32,
-            crits,
-        });
     }
     let p = &mut s.player;
     p.gauge = (p.gauge + skill.gauge_gain).min(c.job.gauge_max);
     if let Some(k) = &mut p.cast {
         k.hit = true;
+    }
+}
+
+/// 보스를 lines번 나눠 때린다. 준비 시간에는 유리 덮개에 막혀 아무 일도 없다.
+fn strike(c: &Content, s: &mut State, skill: u8, permille: i32, lines: i32, ev: &mut Vec<Event>) {
+    if s.prep > 0 || s.boss.hp == 0 {
+        return;
+    }
+    let hot = s.overheated();
+    let (mut sum, mut crits) = (0i64, 0u8);
+    for _ in 0..lines {
+        let buff = s.player.buff_damage;
+        let (mut d, crit) = damage::roll(&c.spec, permille, buff, c.boss.defense, &mut s.dice);
+        if hot {
+            d = d * c.boss.overheat.damage as i64 / 1000;
+        }
+        sum += d;
+        crits += crit as u8;
+    }
+    let damage = sum.min(s.boss.hp as i64) as i32;
+    s.boss.hp -= damage;
+    stretch(c, &mut s.boss, damage);
+    ev.push(Event::BossHit {
+        skill,
+        damage: sum.min(i32::MAX as i64) as i32,
+        crits,
+    });
+}
+
+/// 세워 둔 것이 때가 되면 둘레의 보스를 때린다.
+pub fn standing(c: &Content, s: &mut State, ev: &mut Vec<Event>) {
+    let Some(k) = &mut s.placed else { return };
+    k.left -= 1;
+    let (left, skill) = (k.left, k.skill);
+    if left <= 0 {
+        s.placed = None;
+        return;
+    }
+    let hit = s
+        .placed_rect(c)
+        .is_some_and(|r| r.overlaps(&s.boss_rect(c)));
+    for e in &c.job.skills[skill as usize].effects {
+        if let Effect::Place {
+            every,
+            permille,
+            lines,
+            ..
+        } = e
+            && hit
+            && left % every == 0
+        {
+            strike(c, s, skill, *permille, *lines, ev);
+        }
     }
 }
 

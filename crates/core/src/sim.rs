@@ -61,6 +61,7 @@ pub fn step(c: &Content, s: &mut State, input: Input) -> Vec<Event> {
     }
     s.tick += 1;
     skill::act(c, s, input, &mut ev);
+    skill::standing(c, s, &mut ev);
     boss::act(c, s, &mut ev);
     boss::hazards_move(s);
     boss::hazards_hit(c, s, &mut ev);

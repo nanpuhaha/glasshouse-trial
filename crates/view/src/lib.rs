@@ -38,7 +38,7 @@ impl Default for Options {
             player_flash: 0.0,
             keys: [
                 "←", "→", "↑", "↓", "Space", "F", "D", "A", "E", "Ctrl", "W", "Q", "S", "Shift",
-                "C", "V",
+                "C", "V", "X", "Z", "G",
             ]
             .map(String::from),
             camera: None,
@@ -116,6 +116,7 @@ pub fn draw(c: &Content, prev: &State, cur: &State, alpha: f32, o: &Options) -> 
     art::stage(&mut s, c);
     art::telegraphs(&mut s, c, cur, alpha);
     art::covers(&mut s, c, cur);
+    art::placed(&mut s, c, cur);
     art::boss(&mut s, c, prev, cur, alpha, o.boss_flash);
     art::hazards(&mut s, c, cur, alpha);
     art::player(&mut s, c, prev, cur, alpha, o.player_flash);
