@@ -20,7 +20,7 @@ struct Cli {
     /// 실패 증거를 남길 폴더
     #[arg(long, global = true, default_value = "evidence")]
     evidence: PathBuf,
-    /// 직업, 무기, 외투, 장화, 장신구, 난이도의 번호. 예: 1,1,0,2,0,2
+    /// 직업, 무기, 외투, 장화, 장신구, 난이도, 몸놀림의 번호. 몸놀림은 빼도 된다. 예: 1,1,0,2,0,2
     #[arg(long, global = true)]
     loadout: Option<String>,
     #[command(subcommand)]

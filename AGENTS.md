@@ -22,7 +22,7 @@ cargo gt tally 기록.json
 cargo gt shot --replay 기록.json --at 300 --out 화면.png --boxes
 cargo gt --loadout 1,0,0,0,0,2 lab --seeds 0..24
 ```
-`--loadout`은 직업, 무기, 외투, 장화, 장신구, 난이도의 번호다. 시나리오는 작은 연습실(`data/stages/room.ron`)에서 돌고, `greenhouse: true`면 넓은 온실에서 돈다.
+`--loadout`은 직업, 무기, 외투, 장화, 장신구, 난이도의 번호고, 일곱째로 몸놀림을 더할 수 있다(없으면 이동 속도 160%). 시나리오는 작은 연습실(`data/stages/room.ron`)에서 돌고, `greenhouse: true`면 넓은 온실에서 돈다.
 결과는 JSON, 실패하면 종료 코드 1과 `evidence/` 폴더.
 
 ## 보스 패턴을 더할 때
